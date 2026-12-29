@@ -395,6 +395,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
           if (_activeScript != null)
             TeleprompterOverlay(
               script: _activeScript!,
+              isRecording: _isRecording,
               onClose: () => setState(() => _activeScript = null),
               onEditScripts: () => unawaited(_openTeleprompter()),
               onCountdownComplete: () {

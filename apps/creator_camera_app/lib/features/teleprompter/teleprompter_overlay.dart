@@ -13,12 +13,14 @@ class TeleprompterOverlay extends StatefulWidget {
   const TeleprompterOverlay({
     super.key,
     required this.script,
+    required this.isRecording,
     required this.onClose,
     required this.onEditScripts,
     required this.onCountdownComplete,
   });
 
   final TeleprompterScript script;
+  final bool isRecording;
   final VoidCallback onClose;
   final VoidCallback onEditScripts;
   final VoidCallback onCountdownComplete;
@@ -66,6 +68,10 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
       _pause();
       _activeWordIndex = 0;
       _rebuildWords();
+    } else if (!oldWidget.isRecording && widget.isRecording && !_isPlaying) {
+      _play();
+    } else if (oldWidget.isRecording && !widget.isRecording && _isPlaying) {
+      _pause();
     }
   }
 
@@ -108,8 +114,19 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
     _wordTimer?.cancel();
     if (!_isPlaying || !mounted || _words.isEmpty) return;
 
-    final msPerWord = (60000 / _wpm).round().clamp(180, 1200);
-    _wordTimer = Timer(Duration(milliseconds: msPerWord), () {
+    final baseMs = 60000 / _wpm;
+    final word = _words[_activeWordIndex];
+    var multiplier = 1.0;
+    if (word.endsWith('.') || word.endsWith('!') || word.endsWith('?')) {
+      multiplier = 1.8;
+    } else if (word.endsWith(',') || word.endsWith(';') || word.endsWith(':')) {
+      multiplier = 1.4;
+    } else if (word.length > 8) {
+      multiplier = 1.25;
+    }
+    final msForWord = (baseMs * multiplier).round().clamp(180, 1800);
+
+    _wordTimer = Timer(Duration(milliseconds: msForWord), () {
       if (!mounted || !_isPlaying) return;
       if (_activeWordIndex >= _words.length - 1) {
         _pause();
