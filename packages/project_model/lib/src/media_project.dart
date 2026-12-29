@@ -252,6 +252,50 @@ final class MediaProject {
   final PipOverlaySettings? pipOverlay;
   final ExportSettings exportSettings;
 
+  MediaProject copyWith({
+    String? id,
+    String? title,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    ProjectAspectRatio? aspectRatio,
+    CaptureMode? captureMode,
+    List<MediaTrack>? tracks,
+    String? teleprompterScriptId,
+    PipOverlaySettings? pipOverlay,
+    ExportSettings? exportSettings,
+  }) =>
+      MediaProject(
+        schemaVersion: schemaVersion,
+        id: id ?? this.id,
+        title: title ?? this.title,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+        aspectRatio: aspectRatio ?? this.aspectRatio,
+        captureMode: captureMode ?? this.captureMode,
+        tracks: tracks ?? this.tracks,
+        teleprompterScriptId: teleprompterScriptId ?? this.teleprompterScriptId,
+        pipOverlay: pipOverlay ?? this.pipOverlay,
+        exportSettings: exportSettings ?? this.exportSettings,
+      );
+
+  /// All unique source media URIs/paths referenced across every track.
+  Set<String> get referencedSourceUris => {
+        for (final track in tracks)
+          for (final clip in track.clips) clip.sourceUri,
+      };
+
+  /// Longest clip end/duration across tracks in milliseconds.
+  int get estimatedDurationMs {
+    var maxMs = 0;
+    for (final track in tracks) {
+      for (final clip in track.clips) {
+        final end = clip.timelineOffsetMs + clip.durationMs;
+        if (end > maxMs) maxMs = end;
+      }
+    }
+    return maxMs;
+  }
+
   Map<String, Object?> toJson() => {
         'schemaVersion': schemaVersion,
         'id': id,
