@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
+import '../../app/app_providers.dart';
 import '../gallery/gallery_screen.dart';
 import '../settings/device_capabilities_screen.dart';
 import '../teleprompter/teleprompter_overlay.dart';
@@ -18,21 +20,21 @@ import 'sequential_studio_screen.dart';
 
 enum _CaptureMode { photo, video }
 
-class CameraStudioScreen extends StatefulWidget {
-  const CameraStudioScreen({super.key, this._client});
+class CameraStudioScreen extends ConsumerStatefulWidget {
+  const CameraStudioScreen({super.key, this.client});
 
-  final CameraEngineClient? _client;
+  final CameraEngineClient? client;
 
   @override
-  State<CameraStudioScreen> createState() => _CameraStudioScreenState();
+  ConsumerState<CameraStudioScreen> createState() => _CameraStudioScreenState();
 }
 
-class _CameraStudioScreenState extends State<CameraStudioScreen>
+class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
     with WidgetsBindingObserver {
   static const String _previewViewType = 'com.creatorcamera/camera_preview';
 
   late final CameraEngineClient _client =
-      widget._client ?? CameraEngineClient();
+      widget.client ?? ref.read(cameraEngineClientProvider);
 
   DeviceCameraCapabilities? _capabilities;
   CameraDeviceInfo? _activeCamera;
@@ -78,6 +80,8 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     unawaited(_bootstrap());
   }
 
+  bool get _isTabActive => ref.read(activeTabIndexProvider) == 1;
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -95,14 +99,17 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
       _stopTimer();
       unawaited(_client.setVolumeShutterEnabled(false));
       unawaited(_client.stopPreview());
-    } else if (state == AppLifecycleState.resumed && _activeCamera != null) {
+    } else if (state == AppLifecycleState.resumed &&
+        _activeCamera != null &&
+        _isTabActive) {
       unawaited(_restartPreview());
       unawaited(_syncVolumeShutter());
     }
   }
 
   Future<void> _syncVolumeShutter() async {
-    final routeIsCurrent = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+    final routeIsCurrent =
+        mounted && _isTabActive && (ModalRoute.of(context)?.isCurrent ?? true);
     await _client.setVolumeShutterEnabled(
       _volumeShutterEnabled && routeIsCurrent,
     );
@@ -212,18 +219,22 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
         (c) => c.lensFacing == CameraLensFacing.back,
         orElse: () => caps.cameras.first,
       );
-      final defaultSize = _pickInitialSize(defaultCamera);
+      final prefs = ref.read(cameraPreferencesProvider);
+      final preferredSize = defaultCamera.outputSizes.firstWhere(
+        (s) => s.height == prefs.preferredHeight && s.width <= 1920,
+        orElse: () => _pickInitialSize(defaultCamera),
+      );
 
       _capabilities = caps;
       _activeCamera = defaultCamera;
-      _selectedSize = defaultSize;
-      _selectedFps = 30;
+      _selectedSize = preferredSize;
+      _selectedFps = prefs.preferredFps;
 
       await _client.initializeCamera(
         CameraConfig(
           cameraId: defaultCamera.cameraId,
-          width: defaultSize.width,
-          height: defaultSize.height,
+          width: preferredSize.width,
+          height: preferredSize.height,
           fps: _selectedFps,
         ),
       );
@@ -533,6 +544,18 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(activeTabIndexProvider, (previous, next) {
+      if (!Platform.isAndroid || _permissionDenied) return;
+      if (previous == 1 && next != 1) {
+        _stopTimer();
+        unawaited(_client.setVolumeShutterEnabled(false));
+        unawaited(_client.stopPreview());
+      } else if (previous != 1 && next == 1 && _activeCamera != null) {
+        unawaited(_restartPreview());
+        unawaited(_syncVolumeShutter());
+      }
+    });
+
     final caps = _controlCaps;
     final showZoomPills = caps != null && caps.maxZoom >= 2.0;
 
