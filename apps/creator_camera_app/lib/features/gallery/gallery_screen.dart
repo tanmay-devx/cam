@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:camera_engine/camera_engine.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../projects/projects_screen.dart';
 import 'video_player_screen.dart';
 
 /// Displays real photos and videos captured or exported by Creator Camera.
@@ -61,6 +62,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
         foregroundColor: Colors.white,
         title: const Text('Gallery'),
         actions: [
+          IconButton(
+            tooltip: 'Saved Projects',
+            icon: const Icon(Icons.folder_open),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProjectsScreen(),
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Refresh gallery',
             icon: const Icon(Icons.refresh),

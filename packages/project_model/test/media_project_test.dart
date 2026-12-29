@@ -76,4 +76,28 @@ void main() {
     expect(decoded.pipOverlay!.shape, OverlayShape.circle);
     expect(decoded.pipOverlay!.audioSource, AudioSourceMix.primaryOnly);
   });
+
+  test('TeleprompterScript round-trips through JSON', () {
+    final now = DateTime.utc(2026, 12, 29, 18);
+    final script = TeleprompterScript(
+      id: 'scr-001',
+      title: 'Intro Hook',
+      body: 'Welcome back to Creator Camera!\nLine two.',
+      createdAt: now,
+      updatedAt: now,
+      scrollSpeed: 55.0,
+      fontSize: 26.0,
+      opacity: 0.8,
+      mirrored: true,
+    );
+
+    final decoded = TeleprompterScript.fromJson(script.toJson());
+    expect(decoded.id, script.id);
+    expect(decoded.title, script.title);
+    expect(decoded.body, script.body);
+    expect(decoded.scrollSpeed, 55.0);
+    expect(decoded.fontSize, 26.0);
+    expect(decoded.opacity, 0.8);
+    expect(decoded.mirrored, isTrue);
+  });
 }

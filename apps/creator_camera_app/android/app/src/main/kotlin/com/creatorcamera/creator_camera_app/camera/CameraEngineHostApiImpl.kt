@@ -173,6 +173,31 @@ class CameraEngineHostApiImpl(
         return mediaTools.loadAllProjectsJson()
     }
 
+    override fun deleteProjectJson(projectId: String): Boolean {
+        return mediaTools.deleteProjectJson(projectId)
+    }
+
+    override fun exportFreezeFrameVideo(
+        request: WireFreezeFrameExportRequest,
+        callback: (Result<String>) -> Unit,
+    ) {
+        compositor.exportFreezeFrameVideo(request) { result ->
+            callback(result.mapError("FREEZE_EXPORT_ERROR"))
+        }
+    }
+
+    override fun saveScriptJson(scriptId: String, json: String) {
+        mediaTools.saveScriptJson(scriptId, json)
+    }
+
+    override fun loadAllScriptsJson(): List<String> {
+        return mediaTools.loadAllScriptsJson()
+    }
+
+    override fun deleteScriptJson(scriptId: String): Boolean {
+        return mediaTools.deleteScriptJson(scriptId)
+    }
+
     private fun <T> Result<T>.mapError(code: String): Result<T> {
         val error = exceptionOrNull() ?: return this
         return Result.failure(FlutterError(code, error.message ?: "Camera error", null))

@@ -27,6 +27,10 @@ class MediaToolsController(private val context: Context) {
         File(mediaRootDir, "projects").apply { mkdirs() }
     }
 
+    private val scriptsDir: File by lazy {
+        File(mediaRootDir, "scripts").apply { mkdirs() }
+    }
+
     fun getVideoMetadata(path: String): WireVideoMetadata {
         val file = File(path)
         if (!file.exists()) {
@@ -149,5 +153,36 @@ class MediaToolsController(private val context: Context) {
                     null
                 }
             }
+    }
+
+    fun deleteProjectJson(projectId: String): Boolean {
+        val safeId = projectId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val file = File(projectsDir, "$safeId.json")
+        return if (file.exists()) file.delete() else false
+    }
+
+    fun saveScriptJson(scriptId: String, json: String) {
+        val safeId = scriptId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val file = File(scriptsDir, "$safeId.json")
+        file.writeText(json)
+    }
+
+    fun loadAllScriptsJson(): List<String> {
+        return scriptsDir.listFiles().orEmpty()
+            .filter { it.isFile && it.extension.equals("json", true) }
+            .sortedByDescending { it.lastModified() }
+            .mapNotNull { file ->
+                try {
+                    file.readText()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+    }
+
+    fun deleteScriptJson(scriptId: String): Boolean {
+        val safeId = scriptId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val file = File(scriptsDir, "$safeId.json")
+        return if (file.exists()) file.delete() else false
     }
 }

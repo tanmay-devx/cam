@@ -2,12 +2,15 @@ package com.creatorcamera.creator_camera_app.camera
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -101,8 +104,29 @@ class MediaCompositor(private val context: Context) {
             )
             .build()
 
+        val overlayEffects = if (request.isCircle) {
+            val sq = minOf(outW, outH)
+            listOf(
+                Presentation.createForWidthAndHeight(
+                    sq,
+                    sq,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+                CircleMaskEffect(),
+            )
+        } else {
+            listOf(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    outH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            )
+        }
+
         val secondaryItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(secondaryFile)))
             .setRemoveAudio(removeSecondaryAudio)
+            .setEffects(Effects(emptyList(), overlayEffects))
             .build()
 
         // In Media3 Composition, index 0 is composited ON TOP of index 1.
@@ -114,8 +138,9 @@ class MediaCompositor(private val context: Context) {
         val overlayScale = request.scale.toFloat().coerceIn(0.15f, 0.65f)
         val centerNormX = request.normalizedX.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
         val centerNormY = request.normalizedY.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
-        val ndcX = (centerNormX * 2f - 1f).coerceIn(-0.9f, 0.9f)
-        val ndcY = (1f - centerNormY * 2f).coerceIn(-0.9f, 0.9f)
+        val maxOffset = (1f - overlayScale).coerceAtLeast(0f)
+        val ndcX = (centerNormX * 2f - 1f).coerceIn(-maxOffset, maxOffset)
+        val ndcY = (1f - centerNormY * 2f).coerceIn(-maxOffset, maxOffset)
 
         val compositorSettings = object : VideoCompositorSettings {
             override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
@@ -190,6 +215,185 @@ class MediaCompositor(private val context: Context) {
             activeTransformer = transformer
             transformer.start(composition, outFile.absolutePath)
             startProgressPolling(transformer)
+        }
+    }
+
+    /**
+     * Composes a frozen JPEG background image with a live reaction video overlay
+     * using Media3 Transformer image duration matching the reaction video length.
+     */
+    fun exportFreezeFrameVideo(
+        request: WireFreezeFrameExportRequest,
+        callback: (Result<String>) -> Unit,
+    ) {
+        if (isExporting) {
+            callback(Result.failure(IllegalStateException("An export is already in progress.")))
+            return
+        }
+
+        val photoFile = File(request.backgroundPhotoPath)
+        val reactionFile = File(request.reactionVideoPath)
+        if (!photoFile.exists() || !reactionFile.exists()) {
+            callback(
+                Result.failure(
+                    IllegalArgumentException("Background photo or reaction video does not exist."),
+                ),
+            )
+            return
+        }
+
+        val durationMs = readDurationMs(reactionFile).coerceAtLeast(1000L)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outFile = File(mediaRootDir, "EXPORT_FREEZE_$stamp.mp4")
+
+        val outW = request.outputWidth.toInt().coerceAtLeast(360)
+        val outH = request.outputHeight.toInt().coerceAtLeast(640)
+
+        val photoMediaItem = MediaItem.Builder()
+            .setUri(Uri.fromFile(photoFile))
+            .setImageDurationMs(durationMs)
+            .build()
+
+        val backgroundItem = EditedMediaItem.Builder(photoMediaItem)
+            .setFrameRate(30)
+            .setEffects(
+                Effects(
+                    emptyList(),
+                    listOf(
+                        Presentation.createForWidthAndHeight(
+                            outW,
+                            outH,
+                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                        ),
+                    ),
+                ),
+            )
+            .build()
+
+        val overlayEffects = if (request.isCircle) {
+            val sq = minOf(outW, outH)
+            listOf(
+                Presentation.createForWidthAndHeight(
+                    sq,
+                    sq,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+                CircleMaskEffect(),
+            )
+        } else {
+            listOf(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    outH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            )
+        }
+
+        val reactionItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(reactionFile)))
+            .setRemoveAudio(request.muteReactionAudio)
+            .setEffects(Effects(emptyList(), overlayEffects))
+            .build()
+
+        // Index 0 = live reaction overlay on top; index 1 = frozen background photo.
+        val overlaySequence = EditedMediaItemSequence.Builder(reactionItem).build()
+        val backgroundSequence = EditedMediaItemSequence.Builder(backgroundItem).build()
+
+        val overlayScale = request.scale.toFloat().coerceIn(0.15f, 0.65f)
+        val centerNormX = request.normalizedX.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+        val centerNormY = request.normalizedY.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+        val maxOffset = (1f - overlayScale).coerceAtLeast(0f)
+        val ndcX = (centerNormX * 2f - 1f).coerceIn(-maxOffset, maxOffset)
+        val ndcY = (1f - centerNormY * 2f).coerceIn(-maxOffset, maxOffset)
+
+        val compositorSettings = object : VideoCompositorSettings {
+            override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+
+            override fun getOverlaySettings(
+                inputId: Int,
+                presentationTimeUs: Long,
+            ): OverlaySettings {
+                return if (inputId == 0) {
+                    object : OverlaySettings {
+                        override fun getScale() = android.util.Pair(overlayScale, overlayScale)
+                        override fun getBackgroundFrameAnchor() = android.util.Pair(ndcX, ndcY)
+                        override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                    }
+                } else {
+                    object : OverlaySettings {
+                        override fun getScale() = android.util.Pair(1f, 1f)
+                        override fun getBackgroundFrameAnchor() = android.util.Pair(0f, 0f)
+                        override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                    }
+                }
+            }
+        }
+
+        val composition = Composition.Builder(overlaySequence, backgroundSequence)
+            .setVideoCompositorSettings(compositorSettings)
+            .build()
+
+        mainHandler.post {
+            isExporting = true
+            progress = 0.0
+            outputPath = outFile.absolutePath
+            lastError = null
+
+            var resolved = false
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .addListener(
+                    object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            stopProgressPolling()
+                            isExporting = false
+                            progress = 1.0
+                            activeTransformer = null
+                            publishVideoToGallery(outFile)
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.success(outFile.absolutePath))
+                            }
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            stopProgressPolling()
+                            isExporting = false
+                            lastError = exportException.message ?: "Freeze-frame export failed"
+                            activeTransformer = null
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.failure(exportException))
+                            }
+                        }
+                    },
+                )
+                .build()
+
+            activeTransformer = transformer
+            transformer.start(composition, outFile.absolutePath)
+            startProgressPolling(transformer)
+        }
+    }
+
+    private fun readDurationMs(videoFile: File): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoFile.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 3000L
+        } catch (_: Exception) {
+            3000L
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+                // Safe teardown.
+            }
         }
     }
 
@@ -268,8 +472,9 @@ class MediaCompositor(private val context: Context) {
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
             }
-        } catch (_: Exception) {
-            // App-private copy remains available even if MediaStore publish fails.
+            Log.i("MediaCompositor", "Published exported MP4 to MediaStore: $uri (${sourceFile.name})")
+        } catch (e: Exception) {
+            Log.e("MediaCompositor", "Failed to publish exported MP4 to MediaStore", e)
         }
     }
 }

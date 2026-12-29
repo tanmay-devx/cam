@@ -2,3 +2,4 @@
 library project_model;
 
 export 'src/media_project.dart';
+export 'src/teleprompter_script.dart';

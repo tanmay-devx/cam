@@ -239,6 +239,30 @@ class WireExportStatus {
   String? error;
 }
 
+class WireFreezeFrameExportRequest {
+  WireFreezeFrameExportRequest({
+    required this.backgroundPhotoPath,
+    required this.reactionVideoPath,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.isCircle,
+    required this.muteReactionAudio,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  String backgroundPhotoPath;
+  String reactionVideoPath;
+  double normalizedX;
+  double normalizedY;
+  double scale;
+  bool isCircle;
+  bool muteReactionAudio;
+  int outputWidth;
+  int outputHeight;
+}
+
 @HostApi()
 abstract class CameraEngineHostApi {
   /// Queries real hardware camera capabilities. Never returns fake support.
@@ -315,4 +339,20 @@ abstract class CameraEngineHostApi {
 
   /// Loads all saved MediaProject JSON documents from offline storage.
   List<String> loadAllProjectsJson();
+
+  /// Deletes a saved MediaProject JSON document without touching shared media.
+  bool deleteProjectJson(String projectId);
+
+  /// Exports a freeze-frame JPEG background with a live reaction video overlay.
+  @async
+  String exportFreezeFrameVideo(WireFreezeFrameExportRequest request);
+
+  /// Persists a Teleprompter script JSON document offline.
+  void saveScriptJson(String scriptId, String json);
+
+  /// Loads all saved Teleprompter script JSON documents.
+  List<String> loadAllScriptsJson();
+
+  /// Deletes a saved Teleprompter script JSON document.
+  bool deleteScriptJson(String scriptId);
 }

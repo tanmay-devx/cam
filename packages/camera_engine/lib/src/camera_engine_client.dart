@@ -150,6 +150,35 @@ class CameraEngineClient {
   Future<List<String>> loadAllProjectsJson() =>
       _guard(_api.loadAllProjectsJson);
 
+  Future<bool> deleteProjectJson(String projectId) =>
+      _guard(() => _api.deleteProjectJson(projectId));
+
+  Future<String> exportFreezeFrameVideo(FreezeFrameExportRequest request) =>
+      _guard(
+        () => _api.exportFreezeFrameVideo(
+          WireFreezeFrameExportRequest(
+            backgroundPhotoPath: request.backgroundPhotoPath,
+            reactionVideoPath: request.reactionVideoPath,
+            normalizedX: request.normalizedX,
+            normalizedY: request.normalizedY,
+            scale: request.scale,
+            isCircle: request.isCircle,
+            muteReactionAudio: request.muteReactionAudio,
+            outputWidth: request.outputWidth,
+            outputHeight: request.outputHeight,
+          ),
+        ),
+      );
+
+  Future<void> saveScriptJson(String scriptId, String json) =>
+      _guard(() => _api.saveScriptJson(scriptId, json));
+
+  Future<List<String>> loadAllScriptsJson() =>
+      _guard(_api.loadAllScriptsJson);
+
+  Future<bool> deleteScriptJson(String scriptId) =>
+      _guard(() => _api.deleteScriptJson(scriptId));
+
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
       return await action();

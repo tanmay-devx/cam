@@ -1,6 +1,7 @@
 package com.creatorcamera.creator_camera_app.camera
 
 import android.annotation.SuppressLint
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.Matrix
@@ -16,9 +17,12 @@ import android.hardware.camera2.TotalCaptureResult
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import android.provider.MediaStore
+import android.util.Log
 import android.util.Range
 import android.util.Size
 import android.view.Surface
@@ -428,6 +432,7 @@ class Camera2SessionController(private val context: Context) {
                     buffer.get(bytes)
                     if (file != null) {
                         FileOutputStream(file).use { it.write(bytes) }
+                        publishToGallery(file, isVideo = false)
                         cb?.invoke(Result.success(file.absolutePath))
                     } else {
                         cb?.invoke(Result.failure(IllegalStateException("Photo target file missing.")))
@@ -502,6 +507,9 @@ class Camera2SessionController(private val context: Context) {
         } finally {
             releaseRecorder()
             closeCaptureSession()
+        }
+        if (outputPath != null) {
+            publishToGallery(File(outputPath), isVideo = true)
         }
         return outputPath
     }
@@ -654,5 +662,46 @@ class Camera2SessionController(private val context: Context) {
         val ext = if (isVideo) "mp4" else "jpg"
         val prefix = if (isVideo) "VID" else "IMG"
         return File(mediaRootDir, "${prefix}_$stamp.$ext")
+    }
+
+    /**
+     * Publishes captured photos to Pictures/CreatorCamera and videos to Movies/CreatorCamera
+     * via Android MediaStore so they appear immediately in the system Gallery / Photos app.
+     */
+    private fun publishToGallery(sourceFile: File, isVideo: Boolean) {
+        if (!sourceFile.exists()) return
+        try {
+            val resolver = context.contentResolver
+            val collection = if (isVideo) {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, sourceFile.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, if (isVideo) "video/mp4" else "image/jpeg")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val dir = if (isVideo) {
+                        "${Environment.DIRECTORY_MOVIES}/CreatorCamera"
+                    } else {
+                        "${Environment.DIRECTORY_PICTURES}/CreatorCamera"
+                    }
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, dir)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+            }
+            val uri = resolver.insert(collection, values) ?: return
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            Log.i("Camera2Session", "Published media to MediaStore: $uri (${sourceFile.name})")
+        } catch (e: Exception) {
+            Log.e("Camera2Session", "Failed to publish media to MediaStore", e)
+        }
     }
 }

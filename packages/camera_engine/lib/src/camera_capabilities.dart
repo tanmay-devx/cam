@@ -352,3 +352,28 @@ final class ExportStatus {
   final String? outputPath;
   final String? error;
 }
+
+/// Request payload for freeze-frame JPEG + live reaction video export.
+final class FreezeFrameExportRequest {
+  const FreezeFrameExportRequest({
+    required this.backgroundPhotoPath,
+    required this.reactionVideoPath,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.isCircle,
+    required this.muteReactionAudio,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  final String backgroundPhotoPath;
+  final String reactionVideoPath;
+  final double normalizedX;
+  final double normalizedY;
+  final double scale;
+  final bool isCircle;
+  final bool muteReactionAudio;
+  final int outputWidth;
+  final int outputHeight;
+}
