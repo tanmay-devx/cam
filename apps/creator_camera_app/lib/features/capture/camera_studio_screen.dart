@@ -210,14 +210,6 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
       _flashEnabled = false;
       _activeCamera = nextCamera;
       _selectedSize = _pickInitialSize(nextCamera);
-      await _client.initializeCamera(
-        CameraConfig(
-          cameraId: nextCamera.cameraId,
-          width: _selectedSize.width,
-          height: _selectedSize.height,
-          fps: _selectedFps,
-        ),
-      );
       await _client.switchCamera(nextCamera.cameraId);
       if (mounted) setState(() {});
     } catch (error) {
@@ -392,29 +384,32 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
             const AndroidView(viewType: _previewViewType)
           else
             _buildFallbackSurface(),
-          if (_activeScript != null)
-            TeleprompterOverlay(
-              script: _activeScript!,
-              isRecording: _isRecording,
-              onClose: () => setState(() => _activeScript = null),
-              onEditScripts: () => unawaited(_openTeleprompter()),
-              onCountdownComplete: () {
-                if (!_isRecording) {
-                  setState(() => _mode = _CaptureMode.video);
-                  unawaited(_startRecording());
-                }
-              },
-            ),
           SafeArea(
             child: Column(
               children: [
+                if (_activeScript != null) ...[
+                  TeleprompterOverlay(
+                    script: _activeScript!,
+                    isRecording: _isRecording,
+                    onClose: () => setState(() => _activeScript = null),
+                    onEditScripts: () => unawaited(_openTeleprompter()),
+                    onScriptUpdated: (updated) => _activeScript = updated,
+                    onCountdownComplete: () {
+                      if (!_isRecording) {
+                        setState(() => _mode = _CaptureMode.video);
+                        unawaited(_startRecording());
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 _buildTopBar(),
+                const Spacer(),
                 if (_isRecording)
                   Padding(
-                    padding: const EdgeInsets.only(top: 12),
+                    padding: const EdgeInsets.only(bottom: 8),
                     child: _RecordingPill(label: _formatDuration(_elapsedMs)),
                   ),
-                const Spacer(),
                 _buildBottomControls(),
               ],
             ),
@@ -766,7 +761,7 @@ class _GalleryShortcut extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (showPhoto)
-              Image.file(File(lastPath!), fit: BoxFit.cover)
+              Image.file(File(lastPath!), fit: BoxFit.cover, cacheWidth: 160)
             else
               const Icon(Icons.photo_library, color: Colors.white70),
             if (count > 0)

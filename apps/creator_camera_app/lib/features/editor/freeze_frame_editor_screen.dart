@@ -36,6 +36,7 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
   final CameraEngineClient _client = CameraEngineClient();
   MethodChannel? _reactionChannel;
   Timer? _pollTimer;
+  Timer? _persistDebounce;
 
   late final String _projectId;
   late PipOverlaySettings _overlay;
@@ -67,6 +68,7 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _persistDebounce?.cancel();
     super.dispose();
   }
 
@@ -155,7 +157,7 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
       final ch = _reactionChannel;
-      if (ch == null || !mounted) return;
+      if (ch == null || !mounted || !_isPlaying) return;
       try {
         final state = await ch.invokeMapMethod<String, Object?>('getState');
         if (state == null || !mounted) return;
@@ -192,7 +194,10 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
 
   void _updateOverlay(PipOverlaySettings next) {
     setState(() => _overlay = next);
-    unawaited(_persistProject());
+    _persistDebounce?.cancel();
+    _persistDebounce = Timer(const Duration(milliseconds: 300), () {
+      unawaited(_persistProject());
+    });
   }
 
   Future<void> _openExport() async {

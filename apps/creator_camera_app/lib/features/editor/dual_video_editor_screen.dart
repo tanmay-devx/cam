@@ -32,6 +32,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   MethodChannel? _primaryChannel;
   MethodChannel? _secondaryChannel;
   Timer? _syncTimer;
+  Timer? _persistDebounce;
 
   late final String _projectId;
   late PipOverlaySettings _overlay;
@@ -54,6 +55,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   @override
   void dispose() {
     _syncTimer?.cancel();
+    _persistDebounce?.cancel();
     super.dispose();
   }
 
@@ -150,7 +152,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     _syncTimer?.cancel();
     _syncTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
       final primary = _primaryChannel;
-      if (primary == null || !mounted) return;
+      if (primary == null || !mounted || !_isPlaying) return;
       try {
         final state = await primary.invokeMapMethod<String, Object?>(
           'getState',
@@ -200,9 +202,19 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   }
 
   void _updateOverlay(PipOverlaySettings next) {
+    final audioChanged = next.audioSource != _overlay.audioSource;
     setState(() => _overlay = next);
-    unawaited(_applyAudioMix());
-    unawaited(_persistProject());
+    if (audioChanged) {
+      unawaited(_applyAudioMix());
+    }
+    _schedulePersist();
+  }
+
+  void _schedulePersist() {
+    _persistDebounce?.cancel();
+    _persistDebounce = Timer(const Duration(milliseconds: 300), () {
+      unawaited(_persistProject());
+    });
   }
 
   void _setCorner(double x, double y) {

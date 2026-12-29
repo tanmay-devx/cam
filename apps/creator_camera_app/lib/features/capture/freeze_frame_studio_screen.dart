@@ -112,7 +112,7 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
     });
     try {
       await _client.stopPreview();
-      await Future<void>.delayed(const Duration(milliseconds: 220));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
       await _client.initializeCamera(
         CameraConfig(
           cameraId: camera.cameraId,
@@ -299,7 +299,9 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
                           decoration: BoxDecoration(
                             color: Colors.black87,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                            border: Border.all(
+                              color: Colors.amber.withValues(alpha: 0.5),
+                            ),
                           ),
                           child: Text(
                             isPhotoStep

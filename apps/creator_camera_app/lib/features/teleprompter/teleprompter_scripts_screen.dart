@@ -4,6 +4,8 @@ import 'package:camera_engine/camera_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
+import 'teleprompter_timing.dart';
+
 /// Offline script manager: create, edit, rename, delete, and select a script.
 class TeleprompterScriptsScreen extends StatefulWidget {
   const TeleprompterScriptsScreen({super.key, this._client});
@@ -104,7 +106,7 @@ class _TeleprompterScriptsScreenState extends State<TeleprompterScriptsScreen> {
         body: bodyController.text,
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
-        scrollSpeed: existing?.scrollSpeed ?? 40.0,
+        scrollSpeed: existing?.scrollSpeed ?? 95.0,
         fontSize: existing?.fontSize ?? 22.0,
         opacity: existing?.opacity ?? 0.65,
         mirrored: existing?.mirrored ?? false,
@@ -166,6 +168,9 @@ class _TeleprompterScriptsScreenState extends State<TeleprompterScriptsScreen> {
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final script = scripts[index];
+              final words = tokenizeScriptWords(script.body);
+              final wpm = scrollSpeedToWpm(script.scrollSpeed);
+              final estMs = estimateRemainingMs(words, fromIndex: 0, wpm: wpm);
               final preview = script.body.replaceAll('\n', ' ').trim();
               return Card(
                 color: const Color(0xFF1B1B20),
@@ -176,7 +181,9 @@ class _TeleprompterScriptsScreenState extends State<TeleprompterScriptsScreen> {
                     style: const TextStyle(color: Colors.white),
                   ),
                   subtitle: Text(
-                    preview.isEmpty ? '(Empty script)' : preview,
+                    preview.isEmpty
+                        ? '(Empty script)'
+                        : '${words.length} words • ~${formatPromptDuration(estMs)} @ ${wpm.round()} WPM\n$preview',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: Colors.white60, fontSize: 12),

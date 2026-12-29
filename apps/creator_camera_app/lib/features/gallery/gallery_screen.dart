@@ -128,6 +128,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       : Image.file(
                           File(item.path),
                           fit: BoxFit.cover,
+                          cacheWidth: 360,
                           errorBuilder: (_, _, _) => const ColoredBox(
                             color: Color(0xFF1F1F24),
                             child: Icon(
@@ -230,6 +231,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 child: Image.file(
                   File(item.path),
                   height: 240,
+                  cacheWidth: 720,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Text(
                     'Photo file missing.',

@@ -213,9 +213,24 @@ class _SequentialStudioScreenState extends State<SequentialStudioScreen>
             const AndroidView(viewType: _previewViewType)
           else
             Center(
-              child: Text(
-                _error ?? 'Preview unavailable',
-                style: const TextStyle(color: Colors.white70),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _error ?? 'Preview unavailable',
+                      style: const TextStyle(color: Colors.white70),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: () => unawaited(_openCameraForStep(_step)),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             ),
           SafeArea(
@@ -239,7 +254,9 @@ class _SequentialStudioScreenState extends State<SequentialStudioScreen>
                           decoration: BoxDecoration(
                             color: Colors.black87,
                             borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                            border: Border.all(
+                              color: Colors.amber.withValues(alpha: 0.5),
+                            ),
                           ),
                           child: Text(
                             isRear ? '1/2 Rear Clip' : '2/2 Front Clip',

@@ -187,7 +187,7 @@ class MediaCompositor(private val context: Context) {
                             isExporting = false
                             progress = 1.0
                             activeTransformer = null
-                            publishVideoToGallery(outFile)
+                            Thread { publishVideoToGallery(outFile) }.start()
                             if (!resolved) {
                                 resolved = true
                                 callback(Result.success(outFile.absolutePath))
@@ -349,7 +349,7 @@ class MediaCompositor(private val context: Context) {
                             isExporting = false
                             progress = 1.0
                             activeTransformer = null
-                            publishVideoToGallery(outFile)
+                            Thread { publishVideoToGallery(outFile) }.start()
                             if (!resolved) {
                                 resolved = true
                                 callback(Result.success(outFile.absolutePath))

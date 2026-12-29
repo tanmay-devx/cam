@@ -32,6 +32,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -74,6 +75,7 @@ class Camera2SessionController(private val context: Context) {
     private var pendingPhotoCallback: ((Result<String>) -> Unit)? = null
     private var pendingPhotoFile: File? = null
     private val sessionGeneration = AtomicInteger(0)
+    private val mediaPublishExecutor = Executors.newSingleThreadExecutor()
 
     private val mediaRootDir: File by lazy {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
@@ -170,6 +172,7 @@ class Camera2SessionController(private val context: Context) {
 
     fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit) {
         ensureBackgroundThread()
+        sessionGeneration.incrementAndGet()
         if (isRecording) {
             stopRecordingInternal()
         }
@@ -259,62 +262,72 @@ class Camera2SessionController(private val context: Context) {
             return
         }
 
-        closeCaptureSession()
-        val outputFile = createOutputFile(isVideo = true)
-        currentRecordingPath = outputFile.absolutePath
+        ensureBackgroundThread()
+        val handler = backgroundHandler ?: run {
+            callback(Result.failure(IllegalStateException("Camera background thread unavailable.")))
+            return
+        }
 
-        try {
-            val recorder = createMediaRecorder(outputFile)
-            mediaRecorder = recorder
+        // Run session teardown + MediaRecorder.prepare() off the UI thread
+        // so starting video recording stays instant and never blocks Flutter.
+        handler.post {
+            closeCaptureSession()
+            val outputFile = createOutputFile(isVideo = true)
+            currentRecordingPath = outputFile.absolutePath
 
-            surfaceTexture.setDefaultBufferSize(targetSize.width, targetSize.height)
-            val previewSurface = Surface(surfaceTexture)
-            val recorderSurface = recorder.surface
+            try {
+                val recorder = createMediaRecorder(outputFile)
+                mediaRecorder = recorder
 
-            val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
-                addTarget(previewSurface)
-                addTarget(recorderSurface)
-                set(
-                    CaptureRequest.CONTROL_AF_MODE,
-                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
-                )
-                set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
-                applyFlashMode(this)
-            }
-            previewRequestBuilder = builder
+                surfaceTexture.setDefaultBufferSize(targetSize.width, targetSize.height)
+                val previewSurface = Surface(surfaceTexture)
+                val recorderSurface = recorder.surface
 
-            @Suppress("DEPRECATION")
-            device.createCaptureSession(
-                listOf(previewSurface, recorderSurface),
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(session: CameraCaptureSession) {
-                        captureSession = session
-                        try {
-                            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-                            recorder.start()
-                            isRecording = true
-                            recordingStartRealtimeMs = SystemClock.elapsedRealtime()
-                            callback(Result.success(outputFile.absolutePath))
-                        } catch (e: Exception) {
-                            releaseRecorder()
-                            callback(Result.failure(e))
+                val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                    addTarget(previewSurface)
+                    addTarget(recorderSurface)
+                    set(
+                        CaptureRequest.CONTROL_AF_MODE,
+                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                    )
+                    set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
+                    applyFlashMode(this)
+                }
+                previewRequestBuilder = builder
+
+                @Suppress("DEPRECATION")
+                device.createCaptureSession(
+                    listOf(previewSurface, recorderSurface),
+                    object : CameraCaptureSession.StateCallback() {
+                        override fun onConfigured(session: CameraCaptureSession) {
+                            captureSession = session
+                            try {
+                                session.setRepeatingRequest(builder.build(), null, handler)
+                                recorder.start()
+                                isRecording = true
+                                recordingStartRealtimeMs = SystemClock.elapsedRealtime()
+                                callback(Result.success(outputFile.absolutePath))
+                            } catch (e: Exception) {
+                                releaseRecorder()
+                                callback(Result.failure(e))
+                            }
                         }
-                    }
 
-                    override fun onConfigureFailed(session: CameraCaptureSession) {
-                        releaseRecorder()
-                        callback(
-                            Result.failure(
-                                IllegalStateException("Failed to configure video recording session."),
-                            ),
-                        )
-                    }
-                },
-                backgroundHandler,
-            )
-        } catch (e: Exception) {
-            releaseRecorder()
-            callback(Result.failure(e))
+                        override fun onConfigureFailed(session: CameraCaptureSession) {
+                            releaseRecorder()
+                            callback(
+                                Result.failure(
+                                    IllegalStateException("Failed to configure video recording session."),
+                                ),
+                            )
+                        }
+                    },
+                    handler,
+                )
+            } catch (e: Exception) {
+                releaseRecorder()
+                callback(Result.failure(e))
+            }
         }
     }
 
@@ -357,6 +370,7 @@ class Camera2SessionController(private val context: Context) {
     fun releaseAll() {
         stopPreviewInternal()
         stopBackgroundThread()
+        mediaPublishExecutor.shutdown()
     }
 
     @SuppressLint("MissingPermission")
@@ -443,7 +457,7 @@ class Camera2SessionController(private val context: Context) {
                     buffer.get(bytes)
                     if (file != null) {
                         FileOutputStream(file).use { it.write(bytes) }
-                        publishToGallery(file, isVideo = false)
+                        publishToGalleryAsync(file, isVideo = false)
                         cb?.invoke(Result.success(file.absolutePath))
                     } else {
                         cb?.invoke(Result.failure(IllegalStateException("Photo target file missing.")))
@@ -545,7 +559,7 @@ class Camera2SessionController(private val context: Context) {
             closeCaptureSession()
         }
         if (outputPath != null) {
-            publishToGallery(File(outputPath), isVideo = true)
+            publishToGalleryAsync(File(outputPath), isVideo = true)
         }
         return outputPath
     }
@@ -702,8 +716,14 @@ class Camera2SessionController(private val context: Context) {
 
     /**
      * Publishes captured photos to Pictures/CreatorCamera and videos to Movies/CreatorCamera
-     * via Android MediaStore so they appear immediately in the system Gallery / Photos app.
+     * asynchronously on [mediaPublishExecutor] so photo shutter and video stop never block the UI.
      */
+    private fun publishToGalleryAsync(sourceFile: File, isVideo: Boolean) {
+        mediaPublishExecutor.execute {
+            publishToGallery(sourceFile, isVideo)
+        }
+    }
+
     private fun publishToGallery(sourceFile: File, isVideo: Boolean) {
         if (!sourceFile.exists()) return
         try {
