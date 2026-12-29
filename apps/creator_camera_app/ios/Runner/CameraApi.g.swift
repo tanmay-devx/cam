@@ -1126,6 +1126,396 @@ struct WireDualPhotoExportRequest: Hashable, CustomStringConvertible {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
+  var text: String
+  var normalizedX: Double
+  var normalizedY: Double
+  var fontSize: Double
+  var colorValue: Int64
+  var backgroundColorValue: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireTextOverlaySpec? {
+    let text = pigeonVar_list[0] as! String
+    let normalizedX = pigeonVar_list[1] as! Double
+    let normalizedY = pigeonVar_list[2] as! Double
+    let fontSize = pigeonVar_list[3] as! Double
+    let colorValue = pigeonVar_list[4] as! Int64
+    let backgroundColorValue = pigeonVar_list[5] as! Int64
+
+    return WireTextOverlaySpec(
+      text: text,
+      normalizedX: normalizedX,
+      normalizedY: normalizedY,
+      fontSize: fontSize,
+      colorValue: colorValue,
+      backgroundColorValue: backgroundColorValue
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      text,
+      normalizedX,
+      normalizedY,
+      fontSize,
+      colorValue,
+      backgroundColorValue,
+    ]
+  }
+  static func == (lhs: WireTextOverlaySpec, rhs: WireTextOverlaySpec) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.text, rhs.text) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.fontSize, rhs.fontSize) && CameraApiPigeonInternal.deepEquals(lhs.colorValue, rhs.colorValue) && CameraApiPigeonInternal.deepEquals(lhs.backgroundColorValue, rhs.backgroundColorValue)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireTextOverlaySpec")
+    CameraApiPigeonInternal.deepHash(value: text, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedX, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedY, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: fontSize, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: colorValue, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: backgroundColorValue, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireTextOverlaySpec(text: \(String(describing: text)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), fontSize: \(String(describing: fontSize)), colorValue: \(String(describing: colorValue)), backgroundColorValue: \(String(describing: backgroundColorValue)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireExportCapability: Hashable, CustomStringConvertible {
+  var supportsHevc: Bool
+  var supports4k: Bool
+  var supports60Fps: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireExportCapability? {
+    let supportsHevc = pigeonVar_list[0] as! Bool
+    let supports4k = pigeonVar_list[1] as! Bool
+    let supports60Fps = pigeonVar_list[2] as! Bool
+
+    return WireExportCapability(
+      supportsHevc: supportsHevc,
+      supports4k: supports4k,
+      supports60Fps: supports60Fps
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      supportsHevc,
+      supports4k,
+      supports60Fps,
+    ]
+  }
+  static func == (lhs: WireExportCapability, rhs: WireExportCapability) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.supportsHevc, rhs.supportsHevc) && CameraApiPigeonInternal.deepEquals(lhs.supports4k, rhs.supports4k) && CameraApiPigeonInternal.deepEquals(lhs.supports60Fps, rhs.supports60Fps)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireExportCapability")
+    CameraApiPigeonInternal.deepHash(value: supportsHevc, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supports4k, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supports60Fps, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireExportCapability(supportsHevc: \(String(describing: supportsHevc)), supports4k: \(String(describing: supports4k)), supports60Fps: \(String(describing: supports60Fps)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireProVideoExportRequest: Hashable, CustomStringConvertible {
+  var primaryPath: String
+  var secondaryPath: String
+  var isSplitScreen: Bool
+  var isCircle: Bool
+  var normalizedX: Double
+  var normalizedY: Double
+  var scale: Double
+  var primaryTrimStartMs: Int64
+  var primaryTrimEndMs: Int64
+  var secondaryTrimStartMs: Int64
+  var secondaryTrimEndMs: Int64
+  var brightness: Double
+  var contrast: Double
+  var saturation: Double
+  var filterPreset: String
+  var primaryVolume: Double
+  var secondaryVolume: Double
+  var musicPath: String? = nil
+  var musicVolume: Double
+  var textOverlays: [WireTextOverlaySpec]
+  var outputWidth: Int64
+  var outputHeight: Int64
+  var fps: Int64
+  var videoBitrateBps: Int64
+  var useHevc: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireProVideoExportRequest? {
+    let primaryPath = pigeonVar_list[0] as! String
+    let secondaryPath = pigeonVar_list[1] as! String
+    let isSplitScreen = pigeonVar_list[2] as! Bool
+    let isCircle = pigeonVar_list[3] as! Bool
+    let normalizedX = pigeonVar_list[4] as! Double
+    let normalizedY = pigeonVar_list[5] as! Double
+    let scale = pigeonVar_list[6] as! Double
+    let primaryTrimStartMs = pigeonVar_list[7] as! Int64
+    let primaryTrimEndMs = pigeonVar_list[8] as! Int64
+    let secondaryTrimStartMs = pigeonVar_list[9] as! Int64
+    let secondaryTrimEndMs = pigeonVar_list[10] as! Int64
+    let brightness = pigeonVar_list[11] as! Double
+    let contrast = pigeonVar_list[12] as! Double
+    let saturation = pigeonVar_list[13] as! Double
+    let filterPreset = pigeonVar_list[14] as! String
+    let primaryVolume = pigeonVar_list[15] as! Double
+    let secondaryVolume = pigeonVar_list[16] as! Double
+    let musicPath: String? = nilOrValue(pigeonVar_list[17])
+    let musicVolume = pigeonVar_list[18] as! Double
+    let textOverlays = pigeonVar_list[19] as! [WireTextOverlaySpec]
+    let outputWidth = pigeonVar_list[20] as! Int64
+    let outputHeight = pigeonVar_list[21] as! Int64
+    let fps = pigeonVar_list[22] as! Int64
+    let videoBitrateBps = pigeonVar_list[23] as! Int64
+    let useHevc = pigeonVar_list[24] as! Bool
+
+    return WireProVideoExportRequest(
+      primaryPath: primaryPath,
+      secondaryPath: secondaryPath,
+      isSplitScreen: isSplitScreen,
+      isCircle: isCircle,
+      normalizedX: normalizedX,
+      normalizedY: normalizedY,
+      scale: scale,
+      primaryTrimStartMs: primaryTrimStartMs,
+      primaryTrimEndMs: primaryTrimEndMs,
+      secondaryTrimStartMs: secondaryTrimStartMs,
+      secondaryTrimEndMs: secondaryTrimEndMs,
+      brightness: brightness,
+      contrast: contrast,
+      saturation: saturation,
+      filterPreset: filterPreset,
+      primaryVolume: primaryVolume,
+      secondaryVolume: secondaryVolume,
+      musicPath: musicPath,
+      musicVolume: musicVolume,
+      textOverlays: textOverlays,
+      outputWidth: outputWidth,
+      outputHeight: outputHeight,
+      fps: fps,
+      videoBitrateBps: videoBitrateBps,
+      useHevc: useHevc
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      primaryPath,
+      secondaryPath,
+      isSplitScreen,
+      isCircle,
+      normalizedX,
+      normalizedY,
+      scale,
+      primaryTrimStartMs,
+      primaryTrimEndMs,
+      secondaryTrimStartMs,
+      secondaryTrimEndMs,
+      brightness,
+      contrast,
+      saturation,
+      filterPreset,
+      primaryVolume,
+      secondaryVolume,
+      musicPath,
+      musicVolume,
+      textOverlays,
+      outputWidth,
+      outputHeight,
+      fps,
+      videoBitrateBps,
+      useHevc,
+    ]
+  }
+  static func == (lhs: WireProVideoExportRequest, rhs: WireProVideoExportRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.primaryPath, rhs.primaryPath) && CameraApiPigeonInternal.deepEquals(lhs.secondaryPath, rhs.secondaryPath) && CameraApiPigeonInternal.deepEquals(lhs.isSplitScreen, rhs.isSplitScreen) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.primaryTrimStartMs, rhs.primaryTrimStartMs) && CameraApiPigeonInternal.deepEquals(lhs.primaryTrimEndMs, rhs.primaryTrimEndMs) && CameraApiPigeonInternal.deepEquals(lhs.secondaryTrimStartMs, rhs.secondaryTrimStartMs) && CameraApiPigeonInternal.deepEquals(lhs.secondaryTrimEndMs, rhs.secondaryTrimEndMs) && CameraApiPigeonInternal.deepEquals(lhs.brightness, rhs.brightness) && CameraApiPigeonInternal.deepEquals(lhs.contrast, rhs.contrast) && CameraApiPigeonInternal.deepEquals(lhs.saturation, rhs.saturation) && CameraApiPigeonInternal.deepEquals(lhs.filterPreset, rhs.filterPreset) && CameraApiPigeonInternal.deepEquals(lhs.primaryVolume, rhs.primaryVolume) && CameraApiPigeonInternal.deepEquals(lhs.secondaryVolume, rhs.secondaryVolume) && CameraApiPigeonInternal.deepEquals(lhs.musicPath, rhs.musicPath) && CameraApiPigeonInternal.deepEquals(lhs.musicVolume, rhs.musicVolume) && CameraApiPigeonInternal.deepEquals(lhs.textOverlays, rhs.textOverlays) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight) && CameraApiPigeonInternal.deepEquals(lhs.fps, rhs.fps) && CameraApiPigeonInternal.deepEquals(lhs.videoBitrateBps, rhs.videoBitrateBps) && CameraApiPigeonInternal.deepEquals(lhs.useHevc, rhs.useHevc)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireProVideoExportRequest")
+    CameraApiPigeonInternal.deepHash(value: primaryPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: secondaryPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isSplitScreen, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isCircle, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedX, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedY, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: scale, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: primaryTrimStartMs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: primaryTrimEndMs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: secondaryTrimStartMs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: secondaryTrimEndMs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: brightness, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: contrast, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: saturation, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: filterPreset, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: primaryVolume, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: secondaryVolume, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: musicPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: musicVolume, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: textOverlays, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputWidth, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputHeight, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: fps, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: videoBitrateBps, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: useHevc, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireProVideoExportRequest(primaryPath: \(String(describing: primaryPath)), secondaryPath: \(String(describing: secondaryPath)), isSplitScreen: \(String(describing: isSplitScreen)), isCircle: \(String(describing: isCircle)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), primaryTrimStartMs: \(String(describing: primaryTrimStartMs)), primaryTrimEndMs: \(String(describing: primaryTrimEndMs)), secondaryTrimStartMs: \(String(describing: secondaryTrimStartMs)), secondaryTrimEndMs: \(String(describing: secondaryTrimEndMs)), brightness: \(String(describing: brightness)), contrast: \(String(describing: contrast)), saturation: \(String(describing: saturation)), filterPreset: \(String(describing: filterPreset)), primaryVolume: \(String(describing: primaryVolume)), secondaryVolume: \(String(describing: secondaryVolume)), musicPath: \(String(describing: musicPath)), musicVolume: \(String(describing: musicVolume)), textOverlays: \(String(describing: textOverlays)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)), fps: \(String(describing: fps)), videoBitrateBps: \(String(describing: videoBitrateBps)), useHevc: \(String(describing: useHevc)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireLensInfo: Hashable, CustomStringConvertible {
+  var cameraId: String
+  var lensFacing: WireCameraLensFacing
+  var focalLengthMm: Double
+  var label: String
+  var isPhysical: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireLensInfo? {
+    let cameraId = pigeonVar_list[0] as! String
+    let lensFacing = pigeonVar_list[1] as! WireCameraLensFacing
+    let focalLengthMm = pigeonVar_list[2] as! Double
+    let label = pigeonVar_list[3] as! String
+    let isPhysical = pigeonVar_list[4] as! Bool
+
+    return WireLensInfo(
+      cameraId: cameraId,
+      lensFacing: lensFacing,
+      focalLengthMm: focalLengthMm,
+      label: label,
+      isPhysical: isPhysical
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      cameraId,
+      lensFacing,
+      focalLengthMm,
+      label,
+      isPhysical,
+    ]
+  }
+  static func == (lhs: WireLensInfo, rhs: WireLensInfo) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.cameraId, rhs.cameraId) && CameraApiPigeonInternal.deepEquals(lhs.lensFacing, rhs.lensFacing) && CameraApiPigeonInternal.deepEquals(lhs.focalLengthMm, rhs.focalLengthMm) && CameraApiPigeonInternal.deepEquals(lhs.label, rhs.label) && CameraApiPigeonInternal.deepEquals(lhs.isPhysical, rhs.isPhysical)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireLensInfo")
+    CameraApiPigeonInternal.deepHash(value: cameraId, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: lensFacing, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: focalLengthMm, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: label, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isPhysical, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireLensInfo(cameraId: \(String(describing: cameraId)), lensFacing: \(String(describing: lensFacing)), focalLengthMm: \(String(describing: focalLengthMm)), label: \(String(describing: label)), isPhysical: \(String(describing: isPhysical)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireManualControlCapabilities: Hashable, CustomStringConvertible {
+  var supportsManualFocus: Bool
+  var minFocusDistance: Double
+  var availableWhiteBalanceModes: [String]
+  var supportsManualSensor: Bool
+  var minIso: Int64
+  var maxIso: Int64
+  var minExposureTimeNs: Int64
+  var maxExposureTimeNs: Int64
+  var supportsVideoStabilization: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireManualControlCapabilities? {
+    let supportsManualFocus = pigeonVar_list[0] as! Bool
+    let minFocusDistance = pigeonVar_list[1] as! Double
+    let availableWhiteBalanceModes = pigeonVar_list[2] as! [String]
+    let supportsManualSensor = pigeonVar_list[3] as! Bool
+    let minIso = pigeonVar_list[4] as! Int64
+    let maxIso = pigeonVar_list[5] as! Int64
+    let minExposureTimeNs = pigeonVar_list[6] as! Int64
+    let maxExposureTimeNs = pigeonVar_list[7] as! Int64
+    let supportsVideoStabilization = pigeonVar_list[8] as! Bool
+
+    return WireManualControlCapabilities(
+      supportsManualFocus: supportsManualFocus,
+      minFocusDistance: minFocusDistance,
+      availableWhiteBalanceModes: availableWhiteBalanceModes,
+      supportsManualSensor: supportsManualSensor,
+      minIso: minIso,
+      maxIso: maxIso,
+      minExposureTimeNs: minExposureTimeNs,
+      maxExposureTimeNs: maxExposureTimeNs,
+      supportsVideoStabilization: supportsVideoStabilization
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      supportsManualFocus,
+      minFocusDistance,
+      availableWhiteBalanceModes,
+      supportsManualSensor,
+      minIso,
+      maxIso,
+      minExposureTimeNs,
+      maxExposureTimeNs,
+      supportsVideoStabilization,
+    ]
+  }
+  static func == (lhs: WireManualControlCapabilities, rhs: WireManualControlCapabilities) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.supportsManualFocus, rhs.supportsManualFocus) && CameraApiPigeonInternal.deepEquals(lhs.minFocusDistance, rhs.minFocusDistance) && CameraApiPigeonInternal.deepEquals(lhs.availableWhiteBalanceModes, rhs.availableWhiteBalanceModes) && CameraApiPigeonInternal.deepEquals(lhs.supportsManualSensor, rhs.supportsManualSensor) && CameraApiPigeonInternal.deepEquals(lhs.minIso, rhs.minIso) && CameraApiPigeonInternal.deepEquals(lhs.maxIso, rhs.maxIso) && CameraApiPigeonInternal.deepEquals(lhs.minExposureTimeNs, rhs.minExposureTimeNs) && CameraApiPigeonInternal.deepEquals(lhs.maxExposureTimeNs, rhs.maxExposureTimeNs) && CameraApiPigeonInternal.deepEquals(lhs.supportsVideoStabilization, rhs.supportsVideoStabilization)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireManualControlCapabilities")
+    CameraApiPigeonInternal.deepHash(value: supportsManualFocus, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: minFocusDistance, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: availableWhiteBalanceModes, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supportsManualSensor, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: minIso, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: maxIso, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: minExposureTimeNs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: maxExposureTimeNs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supportsVideoStabilization, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireManualControlCapabilities(supportsManualFocus: \(String(describing: supportsManualFocus)), minFocusDistance: \(String(describing: minFocusDistance)), availableWhiteBalanceModes: \(String(describing: availableWhiteBalanceModes)), supportsManualSensor: \(String(describing: supportsManualSensor)), minIso: \(String(describing: minIso)), maxIso: \(String(describing: maxIso)), minExposureTimeNs: \(String(describing: minExposureTimeNs)), maxExposureTimeNs: \(String(describing: maxExposureTimeNs)), supportsVideoStabilization: \(String(describing: supportsVideoStabilization)))"
+  }
+}
+
 private class CameraApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -1191,6 +1581,16 @@ private class CameraApiPigeonCodecReader: FlutterStandardReader {
       return WireCameraControlCapabilities.fromList(self.readValue() as! [Any?])
     case 149:
       return WireDualPhotoExportRequest.fromList(self.readValue() as! [Any?])
+    case 150:
+      return WireTextOverlaySpec.fromList(self.readValue() as! [Any?])
+    case 151:
+      return WireExportCapability.fromList(self.readValue() as! [Any?])
+    case 152:
+      return WireProVideoExportRequest.fromList(self.readValue() as! [Any?])
+    case 153:
+      return WireLensInfo.fromList(self.readValue() as! [Any?])
+    case 154:
+      return WireManualControlCapabilities.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1261,6 +1661,21 @@ private class CameraApiPigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? WireDualPhotoExportRequest {
       super.writeByte(149)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireTextOverlaySpec {
+      super.writeByte(150)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireExportCapability {
+      super.writeByte(151)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireProVideoExportRequest {
+      super.writeByte(152)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireLensInfo {
+      super.writeByte(153)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireManualControlCapabilities {
+      super.writeByte(154)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1357,6 +1772,26 @@ protocol CameraEngineHostApi {
   func pickVideoFile(completion: @escaping (Result<String?, Error>) -> Void)
   /// Concatenates multiple recorded camera-flip segments into a single MP4 via Media3.
   func concatVideoSegments(segmentPaths: [String], completion: @escaping (Result<String, Error>) -> Void)
+  /// Queries real MediaCodec hardware encoder capabilities for HEVC, 4K, and 60 FPS.
+  func getExportCapabilities() throws -> WireExportCapability
+  /// Opens Android document picker for background music/audio without duplicating files.
+  func pickAudioFile(completion: @escaping (Result<String?, Error>) -> Void)
+  /// Exports a Pro Editor project with trim, text overlays, color adjustments, audio gain/music, and bitrate/codec.
+  func exportProVideo(request: WireProVideoExportRequest, completion: @escaping (Result<String, Error>) -> Void)
+  /// Lists logical and physical camera lenses with focal length labels.
+  func getAvailableLenses() throws -> [WireLensInfo]
+  /// Returns real hardware limits for manual AF, AWB, ISO/shutter, and video stabilization.
+  func getManualControlCapabilities() throws -> WireManualControlCapabilities
+  /// Sets manual focus distance in diopters (null restores continuous AF).
+  func setFocusDistance(diopters: Double?) throws
+  /// Sets AWB mode ('auto', 'daylight', 'cloudy', 'fluorescent', 'incandescent').
+  func setWhiteBalanceMode(mode: String) throws
+  /// Sets manual ISO & shutter speed in ns (null values restore auto AE).
+  func setManualExposure(iso: Int64?, exposureTimeNs: Int64?) throws
+  /// Enables/disables Camera2 video stabilization when supported.
+  func setVideoStabilizationEnabled(enabled: Bool) throws
+  /// Queries Android PowerManager thermal status (0 = none .. 6 = shutdown).
+  func getThermalStatus() throws -> Int64
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1933,6 +2368,161 @@ class CameraEngineHostApiSetup {
       }
     } else {
       concatVideoSegmentsChannel.setMessageHandler(nil)
+    }
+    /// Queries real MediaCodec hardware encoder capabilities for HEVC, 4K, and 60 FPS.
+    let getExportCapabilitiesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getExportCapabilities\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getExportCapabilitiesChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getExportCapabilities()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getExportCapabilitiesChannel.setMessageHandler(nil)
+    }
+    /// Opens Android document picker for background music/audio without duplicating files.
+    let pickAudioFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickAudioFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pickAudioFileChannel.setMessageHandler { _, reply in
+        api.pickAudioFile { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      pickAudioFileChannel.setMessageHandler(nil)
+    }
+    /// Exports a Pro Editor project with trim, text overlays, color adjustments, audio gain/music, and bitrate/codec.
+    let exportProVideoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportProVideo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      exportProVideoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! WireProVideoExportRequest
+        api.exportProVideo(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      exportProVideoChannel.setMessageHandler(nil)
+    }
+    /// Lists logical and physical camera lenses with focal length labels.
+    let getAvailableLensesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getAvailableLenses\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getAvailableLensesChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getAvailableLenses()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getAvailableLensesChannel.setMessageHandler(nil)
+    }
+    /// Returns real hardware limits for manual AF, AWB, ISO/shutter, and video stabilization.
+    let getManualControlCapabilitiesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getManualControlCapabilities\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getManualControlCapabilitiesChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getManualControlCapabilities()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getManualControlCapabilitiesChannel.setMessageHandler(nil)
+    }
+    /// Sets manual focus distance in diopters (null restores continuous AF).
+    let setFocusDistanceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setFocusDistance\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setFocusDistanceChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let dioptersArg: Double? = nilOrValue(args[0])
+        do {
+          try api.setFocusDistance(diopters: dioptersArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setFocusDistanceChannel.setMessageHandler(nil)
+    }
+    /// Sets AWB mode ('auto', 'daylight', 'cloudy', 'fluorescent', 'incandescent').
+    let setWhiteBalanceModeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setWhiteBalanceMode\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setWhiteBalanceModeChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let modeArg = args[0] as! String
+        do {
+          try api.setWhiteBalanceMode(mode: modeArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setWhiteBalanceModeChannel.setMessageHandler(nil)
+    }
+    /// Sets manual ISO & shutter speed in ns (null values restore auto AE).
+    let setManualExposureChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setManualExposure\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setManualExposureChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let isoArg: Int64? = nilOrValue(args[0])
+        let exposureTimeNsArg: Int64? = nilOrValue(args[1])
+        do {
+          try api.setManualExposure(iso: isoArg, exposureTimeNs: exposureTimeNsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setManualExposureChannel.setMessageHandler(nil)
+    }
+    /// Enables/disables Camera2 video stabilization when supported.
+    let setVideoStabilizationEnabledChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setVideoStabilizationEnabled\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setVideoStabilizationEnabledChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let enabledArg = args[0] as! Bool
+        do {
+          try api.setVideoStabilizationEnabled(enabled: enabledArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setVideoStabilizationEnabledChannel.setMessageHandler(nil)
+    }
+    /// Queries Android PowerManager thermal status (0 = none .. 6 = shutdown).
+    let getThermalStatusChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getThermalStatus\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getThermalStatusChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getThermalStatus()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getThermalStatusChannel.setMessageHandler(nil)
     }
   }
 }

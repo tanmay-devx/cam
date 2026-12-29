@@ -99,6 +99,12 @@ private class NativeVideoPlayerView(
                     player?.setVolume(vol, vol)
                     result.success(null)
                 }
+                "setVolume" -> {
+                    val v = (call.arguments as? Number)?.toFloat()?.coerceIn(0f, 1f) ?: 1f
+                    muted = v <= 0.01f
+                    player?.setVolume(v, v)
+                    result.success(null)
+                }
                 "getState" -> {
                     result.success(
                         mapOf(

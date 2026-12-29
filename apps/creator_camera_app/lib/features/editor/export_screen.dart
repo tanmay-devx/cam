@@ -8,11 +8,16 @@ import '../gallery/video_player_screen.dart';
 /// Displays real-time Media3 Transformer MP4 export progress and actions
 /// for both Sequential PiP and Freeze-frame + Live Reaction compositions.
 class ExportScreen extends StatefulWidget {
-  const ExportScreen({super.key, this.request, this.freezeRequest})
-    : assert(request != null || freezeRequest != null);
+  const ExportScreen({
+    super.key,
+    this.request,
+    this.freezeRequest,
+    this.proRequest,
+  }) : assert(request != null || freezeRequest != null || proRequest != null);
 
   final PipExportRequest? request;
   final FreezeFrameExportRequest? freezeRequest;
+  final ProVideoExportRequest? proRequest;
 
   @override
   State<ExportScreen> createState() => _ExportScreenState();
@@ -66,7 +71,9 @@ class _ExportScreenState extends State<ExportScreen> {
     try {
       final path = widget.freezeRequest != null
           ? await _client.exportFreezeFrameVideo(widget.freezeRequest!)
-          : await _client.exportPipVideo(widget.request!);
+          : (widget.proRequest != null
+                ? await _client.exportProVideo(widget.proRequest!)
+                : await _client.exportPipVideo(widget.request!));
       _pollTimer?.cancel();
       if (!mounted) return;
       setState(() {
@@ -100,9 +107,13 @@ class _ExportScreenState extends State<ExportScreen> {
     final pct = (_progress * 100).clamp(0, 100).toStringAsFixed(0);
     final label = widget.freezeRequest != null
         ? 'Exporting Freeze-frame video...'
-        : (widget.request!.isSplitScreen
-              ? 'Exporting Split-Screen video...'
-              : 'Exporting PiP video...');
+        : (widget.proRequest != null
+              ? (widget.proRequest!.isSplitScreen
+                    ? 'Exporting Pro Split-Screen...'
+                    : 'Exporting Pro PiP video...')
+              : (widget.request!.isSplitScreen
+                    ? 'Exporting Split-Screen video...'
+                    : 'Exporting PiP video...'));
 
     return Scaffold(
       backgroundColor: Colors.black,

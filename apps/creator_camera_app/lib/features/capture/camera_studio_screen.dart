@@ -16,6 +16,7 @@ import 'camera_grid_overlay.dart';
 import 'dual_photo_studio_screen.dart';
 import 'focus_reticle.dart';
 import 'freeze_frame_studio_screen.dart';
+import 'pro_manual_drawer.dart';
 import 'sequential_studio_screen.dart';
 
 enum _CaptureMode { photo, video }
@@ -72,11 +73,24 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   int _logicalElapsedOffsetMs = 0;
   bool _isFlippingDuringRecord = false;
 
+  // Milestone E pro manual controls, lenses, and thermal monitoring.
+  List<CameraLensOption> _lenses = const [];
+  ManualCameraControlCapabilities? _manualCaps;
+  bool _showProDrawer = false;
+  double? _manualFocusDiopters;
+  String _awbMode = 'auto';
+  int? _manualIso;
+  int? _manualExposureTimeNs;
+  bool _videoStabilization = false;
+  int _thermalStatus = 0;
+  Timer? _thermalTimer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _client.setVolumeShutterListener(_handleVolumeShutter);
+    _startThermalMonitor();
     unawaited(_bootstrap());
   }
 
@@ -86,6 +100,7 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _recordingTimer?.cancel();
+    _thermalTimer?.cancel();
     _client.setVolumeShutterListener(null);
     unawaited(_client.setVolumeShutterEnabled(false));
     unawaited(_client.stopPreview());
@@ -127,9 +142,24 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   Future<void> _loadControlCaps() async {
     try {
       final caps = await _client.getCameraControlCapabilities();
+      final lenses = await _client.getAvailableLenses();
+      final manualCaps = await _client.getManualControlCapabilities();
+      final thermal = await _client.getThermalStatus();
       if (!mounted) return;
       setState(() {
         _controlCaps = caps;
+        _lenses = lenses;
+        _manualCaps = manualCaps;
+        _thermalStatus = thermal;
+        _manualFocusDiopters = null;
+        _manualIso = null;
+        _manualExposureTimeNs = null;
+        if (!manualCaps.availableWhiteBalanceModes.contains(_awbMode)) {
+          _awbMode = 'auto';
+        }
+        if (!manualCaps.supportsVideoStabilization) {
+          _videoStabilization = false;
+        }
         _zoom = _zoom.clamp(caps.minZoom, caps.maxZoom);
         _exposureIndex = _exposureIndex.clamp(
           caps.minExposureIndex,
@@ -138,6 +168,105 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
       });
     } catch (_) {
       // Optional pro controls; keep camera functional even if unavailable.
+    }
+  }
+
+  void _startThermalMonitor() {
+    _thermalTimer?.cancel();
+    _thermalTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
+      if (!mounted || !Platform.isAndroid || !_isTabActive) return;
+      try {
+        final status = await _client.getThermalStatus();
+        if (mounted && status != _thermalStatus) {
+          setState(() => _thermalStatus = status);
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _selectLens(CameraLensOption lens) async {
+    if (_isBusy || _isRecording || lens.cameraId == _activeCamera?.cameraId) {
+      return;
+    }
+    final cams = _capabilities?.cameras ?? const <CameraDeviceInfo>[];
+    final target = cams.where((c) => c.cameraId == lens.cameraId).firstOrNull;
+    if (target == null) return;
+    setState(() => _isBusy = true);
+    try {
+      _flashEnabled = false;
+      _zoom = 1.0;
+      _exposureIndex = 0;
+      _activeCamera = target;
+      _selectedSize = _pickInitialSize(target);
+      await _client.switchCamera(target.cameraId);
+      await _loadControlCaps();
+    } catch (e) {
+      _showSnack('Lens switch failed: $e');
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handleDualModeTap() async {
+    final dualSupported =
+        _capabilities?.concurrent.supportsTrueDualCamera ?? false;
+    if (dualSupported) {
+      final groups = _capabilities?.concurrent.concurrentGroups ?? const [];
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('True Concurrent Dual Camera Ready'),
+          content: Text(
+            'Firmware reports ${groups.length} concurrent camera group(s) with '
+            'simultaneous front + back support. Hardware ConcurrentCameraController '
+            'is ready; tap below to use Sequential Studio anytime.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await _openSequentialMode();
+              },
+              child: const Text('Sequential Studio'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _capabilities?.concurrent.reason ??
+              'Device firmware does not support concurrent front+back cameras.',
+        ),
+        action: SnackBarAction(
+          label: 'Sequential Mode',
+          onPressed: () => unawaited(_openSequentialMode()),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSequentialMode() async {
+    await _client.setVolumeShutterEnabled(false);
+    await _client.stopPreview();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SequentialStudioScreen(),
+      ),
+    );
+    if (mounted) {
+      await _restartPreview();
+      await _syncVolumeShutter();
     }
   }
 
@@ -158,8 +287,16 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
     final caps = _controlCaps;
     if (caps == null || !caps.supportsExposureControl) return;
     final clamped = index.clamp(caps.minExposureIndex, caps.maxExposureIndex);
-    setState(() => _exposureIndex = clamped);
+    final wasManual = _manualIso != null || _manualExposureTimeNs != null;
+    setState(() {
+      _exposureIndex = clamped;
+      _manualIso = null;
+      _manualExposureTimeNs = null;
+    });
     try {
+      if (wasManual) {
+        await _client.setManualExposure(null, null);
+      }
       await _client.setExposureCompensation(clamped);
     } catch (_) {
       // Ignore transient preview closing errors.
@@ -179,8 +316,15 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
     final nx = (details.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0);
     final ny =
         (details.localPosition.dy / constraints.maxHeight).clamp(0.0, 1.0);
-    setState(() => _focusPoint = details.localPosition);
+    final wasManualFocus = _manualFocusDiopters != null;
+    setState(() {
+      _focusPoint = details.localPosition;
+      _manualFocusDiopters = null;
+    });
     try {
+      if (wasManualFocus) {
+        await _client.setFocusDistance(null);
+      }
       await _client.focusAndMeter(nx, ny);
     } catch (_) {
       // Safe ignore if camera is switching.
@@ -626,7 +770,63 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
                   const SizedBox(height: 6),
                 ],
                 _buildTopBar(),
+                ThermalWarningBanner(thermalStatus: _thermalStatus),
                 const Spacer(),
+                if (_showProDrawer && _manualCaps != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ProManualControlsDrawer(
+                      caps: _manualCaps!,
+                      manualFocusDiopters: _manualFocusDiopters,
+                      awbMode: _awbMode,
+                      manualIso: _manualIso,
+                      manualExposureTimeNs: _manualExposureTimeNs,
+                      stabilizationEnabled: _videoStabilization,
+                      onFocusChanged: (diopters) {
+                        setState(() => _manualFocusDiopters = diopters);
+                        unawaited(_client.setFocusDistance(diopters));
+                      },
+                      onAwbChanged: (mode) {
+                        setState(() => _awbMode = mode);
+                        unawaited(_client.setWhiteBalanceMode(mode));
+                      },
+                      onManualExposureChanged: (iso, expNs) {
+                        setState(() {
+                          _manualIso = iso;
+                          _manualExposureTimeNs = expNs;
+                        });
+                        unawaited(_client.setManualExposure(iso, expNs));
+                      },
+                      onStabilizationChanged: (enabled) {
+                        setState(() => _videoStabilization = enabled);
+                        unawaited(_client.setVideoStabilizationEnabled(enabled));
+                      },
+                      onResetAll: () {
+                        setState(() {
+                          _manualFocusDiopters = null;
+                          _awbMode = 'auto';
+                          _manualIso = null;
+                          _manualExposureTimeNs = null;
+                        });
+                        unawaited(_client.setFocusDistance(null));
+                        unawaited(_client.setWhiteBalanceMode('auto'));
+                        unawaited(_client.setManualExposure(null, null));
+                      },
+                    ),
+                  ),
+                if (_lenses.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: LensSelectorBar(
+                      lenses: _lenses,
+                      activeCameraId: _activeCamera?.cameraId,
+                      supportsConcurrentDual:
+                          _capabilities?.concurrent.supportsTrueDualCamera ??
+                          false,
+                      onSelectLens: (lens) => unawaited(_selectLens(lens)),
+                      onDualTap: () => unawaited(_handleDualModeTap()),
+                    ),
+                  ),
                 if (showZoomPills)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -845,6 +1045,23 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
               ),
               onPressed: () => setState(
                 () => _showExposureSlider = !_showExposureSlider,
+              ),
+            ),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: () => setState(() => _showProDrawer = !_showProDrawer),
+              child: Text(
+                'PRO',
+                style: TextStyle(
+                  color: _showProDrawer ||
+                          _manualFocusDiopters != null ||
+                          _manualIso != null ||
+                          _awbMode != 'auto'
+                      ? Colors.amber
+                      : Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             IconButton(

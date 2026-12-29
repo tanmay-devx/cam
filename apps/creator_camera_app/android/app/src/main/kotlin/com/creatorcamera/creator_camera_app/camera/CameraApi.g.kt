@@ -1125,6 +1125,363 @@ data class WireDualPhotoExportRequest (
     return "WireDualPhotoExportRequest(rearPhotoPath=$rearPhotoPath, frontPhotoPath=$frontPhotoPath, isSplitScreen=$isSplitScreen, isCircle=$isCircle, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, outputWidth=$outputWidth, outputHeight=$outputHeight)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireTextOverlaySpec (
+  val text: String,
+  val normalizedX: Double,
+  val normalizedY: Double,
+  val fontSize: Double,
+  val colorValue: Long,
+  val backgroundColorValue: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireTextOverlaySpec {
+      val text = pigeonVar_list[0] as String
+      val normalizedX = pigeonVar_list[1] as Double
+      val normalizedY = pigeonVar_list[2] as Double
+      val fontSize = pigeonVar_list[3] as Double
+      val colorValue = pigeonVar_list[4] as Long
+      val backgroundColorValue = pigeonVar_list[5] as Long
+      return WireTextOverlaySpec(text, normalizedX, normalizedY, fontSize, colorValue, backgroundColorValue)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      text,
+      normalizedX,
+      normalizedY,
+      fontSize,
+      colorValue,
+      backgroundColorValue,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireTextOverlaySpec
+    return CameraApiPigeonUtils.deepEquals(this.text, other.text) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.fontSize, other.fontSize) && CameraApiPigeonUtils.deepEquals(this.colorValue, other.colorValue) && CameraApiPigeonUtils.deepEquals(this.backgroundColorValue, other.backgroundColorValue)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.text)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedX)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedY)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.fontSize)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.colorValue)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.backgroundColorValue)
+    return result
+  }
+  override fun toString(): String {
+    return "WireTextOverlaySpec(text=$text, normalizedX=$normalizedX, normalizedY=$normalizedY, fontSize=$fontSize, colorValue=$colorValue, backgroundColorValue=$backgroundColorValue)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireExportCapability (
+  val supportsHevc: Boolean,
+  val supports4k: Boolean,
+  val supports60Fps: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireExportCapability {
+      val supportsHevc = pigeonVar_list[0] as Boolean
+      val supports4k = pigeonVar_list[1] as Boolean
+      val supports60Fps = pigeonVar_list[2] as Boolean
+      return WireExportCapability(supportsHevc, supports4k, supports60Fps)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      supportsHevc,
+      supports4k,
+      supports60Fps,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireExportCapability
+    return CameraApiPigeonUtils.deepEquals(this.supportsHevc, other.supportsHevc) && CameraApiPigeonUtils.deepEquals(this.supports4k, other.supports4k) && CameraApiPigeonUtils.deepEquals(this.supports60Fps, other.supports60Fps)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsHevc)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supports4k)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supports60Fps)
+    return result
+  }
+  override fun toString(): String {
+    return "WireExportCapability(supportsHevc=$supportsHevc, supports4k=$supports4k, supports60Fps=$supports60Fps)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireProVideoExportRequest (
+  val primaryPath: String,
+  val secondaryPath: String,
+  val isSplitScreen: Boolean,
+  val isCircle: Boolean,
+  val normalizedX: Double,
+  val normalizedY: Double,
+  val scale: Double,
+  val primaryTrimStartMs: Long,
+  val primaryTrimEndMs: Long,
+  val secondaryTrimStartMs: Long,
+  val secondaryTrimEndMs: Long,
+  val brightness: Double,
+  val contrast: Double,
+  val saturation: Double,
+  val filterPreset: String,
+  val primaryVolume: Double,
+  val secondaryVolume: Double,
+  val musicPath: String? = null,
+  val musicVolume: Double,
+  val textOverlays: List<WireTextOverlaySpec>,
+  val outputWidth: Long,
+  val outputHeight: Long,
+  val fps: Long,
+  val videoBitrateBps: Long,
+  val useHevc: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireProVideoExportRequest {
+      val primaryPath = pigeonVar_list[0] as String
+      val secondaryPath = pigeonVar_list[1] as String
+      val isSplitScreen = pigeonVar_list[2] as Boolean
+      val isCircle = pigeonVar_list[3] as Boolean
+      val normalizedX = pigeonVar_list[4] as Double
+      val normalizedY = pigeonVar_list[5] as Double
+      val scale = pigeonVar_list[6] as Double
+      val primaryTrimStartMs = pigeonVar_list[7] as Long
+      val primaryTrimEndMs = pigeonVar_list[8] as Long
+      val secondaryTrimStartMs = pigeonVar_list[9] as Long
+      val secondaryTrimEndMs = pigeonVar_list[10] as Long
+      val brightness = pigeonVar_list[11] as Double
+      val contrast = pigeonVar_list[12] as Double
+      val saturation = pigeonVar_list[13] as Double
+      val filterPreset = pigeonVar_list[14] as String
+      val primaryVolume = pigeonVar_list[15] as Double
+      val secondaryVolume = pigeonVar_list[16] as Double
+      val musicPath = pigeonVar_list[17] as String?
+      val musicVolume = pigeonVar_list[18] as Double
+      val textOverlays = pigeonVar_list[19] as List<WireTextOverlaySpec>
+      val outputWidth = pigeonVar_list[20] as Long
+      val outputHeight = pigeonVar_list[21] as Long
+      val fps = pigeonVar_list[22] as Long
+      val videoBitrateBps = pigeonVar_list[23] as Long
+      val useHevc = pigeonVar_list[24] as Boolean
+      return WireProVideoExportRequest(primaryPath, secondaryPath, isSplitScreen, isCircle, normalizedX, normalizedY, scale, primaryTrimStartMs, primaryTrimEndMs, secondaryTrimStartMs, secondaryTrimEndMs, brightness, contrast, saturation, filterPreset, primaryVolume, secondaryVolume, musicPath, musicVolume, textOverlays, outputWidth, outputHeight, fps, videoBitrateBps, useHevc)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      primaryPath,
+      secondaryPath,
+      isSplitScreen,
+      isCircle,
+      normalizedX,
+      normalizedY,
+      scale,
+      primaryTrimStartMs,
+      primaryTrimEndMs,
+      secondaryTrimStartMs,
+      secondaryTrimEndMs,
+      brightness,
+      contrast,
+      saturation,
+      filterPreset,
+      primaryVolume,
+      secondaryVolume,
+      musicPath,
+      musicVolume,
+      textOverlays,
+      outputWidth,
+      outputHeight,
+      fps,
+      videoBitrateBps,
+      useHevc,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireProVideoExportRequest
+    return CameraApiPigeonUtils.deepEquals(this.primaryPath, other.primaryPath) && CameraApiPigeonUtils.deepEquals(this.secondaryPath, other.secondaryPath) && CameraApiPigeonUtils.deepEquals(this.isSplitScreen, other.isSplitScreen) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.primaryTrimStartMs, other.primaryTrimStartMs) && CameraApiPigeonUtils.deepEquals(this.primaryTrimEndMs, other.primaryTrimEndMs) && CameraApiPigeonUtils.deepEquals(this.secondaryTrimStartMs, other.secondaryTrimStartMs) && CameraApiPigeonUtils.deepEquals(this.secondaryTrimEndMs, other.secondaryTrimEndMs) && CameraApiPigeonUtils.deepEquals(this.brightness, other.brightness) && CameraApiPigeonUtils.deepEquals(this.contrast, other.contrast) && CameraApiPigeonUtils.deepEquals(this.saturation, other.saturation) && CameraApiPigeonUtils.deepEquals(this.filterPreset, other.filterPreset) && CameraApiPigeonUtils.deepEquals(this.primaryVolume, other.primaryVolume) && CameraApiPigeonUtils.deepEquals(this.secondaryVolume, other.secondaryVolume) && CameraApiPigeonUtils.deepEquals(this.musicPath, other.musicPath) && CameraApiPigeonUtils.deepEquals(this.musicVolume, other.musicVolume) && CameraApiPigeonUtils.deepEquals(this.textOverlays, other.textOverlays) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight) && CameraApiPigeonUtils.deepEquals(this.fps, other.fps) && CameraApiPigeonUtils.deepEquals(this.videoBitrateBps, other.videoBitrateBps) && CameraApiPigeonUtils.deepEquals(this.useHevc, other.useHevc)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.primaryPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.secondaryPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isSplitScreen)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isCircle)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedX)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedY)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.scale)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.primaryTrimStartMs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.primaryTrimEndMs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.secondaryTrimStartMs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.secondaryTrimEndMs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.brightness)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.contrast)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.saturation)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.filterPreset)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.primaryVolume)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.secondaryVolume)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.musicPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.musicVolume)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.textOverlays)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputWidth)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputHeight)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.fps)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.videoBitrateBps)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.useHevc)
+    return result
+  }
+  override fun toString(): String {
+    return "WireProVideoExportRequest(primaryPath=$primaryPath, secondaryPath=$secondaryPath, isSplitScreen=$isSplitScreen, isCircle=$isCircle, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, primaryTrimStartMs=$primaryTrimStartMs, primaryTrimEndMs=$primaryTrimEndMs, secondaryTrimStartMs=$secondaryTrimStartMs, secondaryTrimEndMs=$secondaryTrimEndMs, brightness=$brightness, contrast=$contrast, saturation=$saturation, filterPreset=$filterPreset, primaryVolume=$primaryVolume, secondaryVolume=$secondaryVolume, musicPath=$musicPath, musicVolume=$musicVolume, textOverlays=$textOverlays, outputWidth=$outputWidth, outputHeight=$outputHeight, fps=$fps, videoBitrateBps=$videoBitrateBps, useHevc=$useHevc)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireLensInfo (
+  val cameraId: String,
+  val lensFacing: WireCameraLensFacing,
+  val focalLengthMm: Double,
+  val label: String,
+  val isPhysical: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireLensInfo {
+      val cameraId = pigeonVar_list[0] as String
+      val lensFacing = pigeonVar_list[1] as WireCameraLensFacing
+      val focalLengthMm = pigeonVar_list[2] as Double
+      val label = pigeonVar_list[3] as String
+      val isPhysical = pigeonVar_list[4] as Boolean
+      return WireLensInfo(cameraId, lensFacing, focalLengthMm, label, isPhysical)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      cameraId,
+      lensFacing,
+      focalLengthMm,
+      label,
+      isPhysical,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireLensInfo
+    return CameraApiPigeonUtils.deepEquals(this.cameraId, other.cameraId) && CameraApiPigeonUtils.deepEquals(this.lensFacing, other.lensFacing) && CameraApiPigeonUtils.deepEquals(this.focalLengthMm, other.focalLengthMm) && CameraApiPigeonUtils.deepEquals(this.label, other.label) && CameraApiPigeonUtils.deepEquals(this.isPhysical, other.isPhysical)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.cameraId)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.lensFacing)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.focalLengthMm)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.label)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isPhysical)
+    return result
+  }
+  override fun toString(): String {
+    return "WireLensInfo(cameraId=$cameraId, lensFacing=$lensFacing, focalLengthMm=$focalLengthMm, label=$label, isPhysical=$isPhysical)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireManualControlCapabilities (
+  val supportsManualFocus: Boolean,
+  val minFocusDistance: Double,
+  val availableWhiteBalanceModes: List<String>,
+  val supportsManualSensor: Boolean,
+  val minIso: Long,
+  val maxIso: Long,
+  val minExposureTimeNs: Long,
+  val maxExposureTimeNs: Long,
+  val supportsVideoStabilization: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireManualControlCapabilities {
+      val supportsManualFocus = pigeonVar_list[0] as Boolean
+      val minFocusDistance = pigeonVar_list[1] as Double
+      val availableWhiteBalanceModes = pigeonVar_list[2] as List<String>
+      val supportsManualSensor = pigeonVar_list[3] as Boolean
+      val minIso = pigeonVar_list[4] as Long
+      val maxIso = pigeonVar_list[5] as Long
+      val minExposureTimeNs = pigeonVar_list[6] as Long
+      val maxExposureTimeNs = pigeonVar_list[7] as Long
+      val supportsVideoStabilization = pigeonVar_list[8] as Boolean
+      return WireManualControlCapabilities(supportsManualFocus, minFocusDistance, availableWhiteBalanceModes, supportsManualSensor, minIso, maxIso, minExposureTimeNs, maxExposureTimeNs, supportsVideoStabilization)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      supportsManualFocus,
+      minFocusDistance,
+      availableWhiteBalanceModes,
+      supportsManualSensor,
+      minIso,
+      maxIso,
+      minExposureTimeNs,
+      maxExposureTimeNs,
+      supportsVideoStabilization,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireManualControlCapabilities
+    return CameraApiPigeonUtils.deepEquals(this.supportsManualFocus, other.supportsManualFocus) && CameraApiPigeonUtils.deepEquals(this.minFocusDistance, other.minFocusDistance) && CameraApiPigeonUtils.deepEquals(this.availableWhiteBalanceModes, other.availableWhiteBalanceModes) && CameraApiPigeonUtils.deepEquals(this.supportsManualSensor, other.supportsManualSensor) && CameraApiPigeonUtils.deepEquals(this.minIso, other.minIso) && CameraApiPigeonUtils.deepEquals(this.maxIso, other.maxIso) && CameraApiPigeonUtils.deepEquals(this.minExposureTimeNs, other.minExposureTimeNs) && CameraApiPigeonUtils.deepEquals(this.maxExposureTimeNs, other.maxExposureTimeNs) && CameraApiPigeonUtils.deepEquals(this.supportsVideoStabilization, other.supportsVideoStabilization)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsManualFocus)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.minFocusDistance)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.availableWhiteBalanceModes)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsManualSensor)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.minIso)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.maxIso)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.minExposureTimeNs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.maxExposureTimeNs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsVideoStabilization)
+    return result
+  }
+  override fun toString(): String {
+    return "WireManualControlCapabilities(supportsManualFocus=$supportsManualFocus, minFocusDistance=$minFocusDistance, availableWhiteBalanceModes=$availableWhiteBalanceModes, supportsManualSensor=$supportsManualSensor, minIso=$minIso, maxIso=$maxIso, minExposureTimeNs=$minExposureTimeNs, maxExposureTimeNs=$maxExposureTimeNs, supportsVideoStabilization=$supportsVideoStabilization)"
+  }
+}
 private open class CameraApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1233,6 +1590,31 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
           WireDualPhotoExportRequest.fromList(it)
         }
       }
+      150.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireTextOverlaySpec.fromList(it)
+        }
+      }
+      151.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireExportCapability.fromList(it)
+        }
+      }
+      152.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireProVideoExportRequest.fromList(it)
+        }
+      }
+      153.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireLensInfo.fromList(it)
+        }
+      }
+      154.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireManualControlCapabilities.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1322,6 +1704,26 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
         stream.write(149)
         writeValue(stream, value.toList())
       }
+      is WireTextOverlaySpec -> {
+        stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is WireExportCapability -> {
+        stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is WireProVideoExportRequest -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is WireLensInfo -> {
+        stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is WireManualControlCapabilities -> {
+        stream.write(154)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1402,6 +1804,26 @@ interface CameraEngineHostApi {
   fun pickVideoFile(callback: (Result<String?>) -> Unit)
   /** Concatenates multiple recorded camera-flip segments into a single MP4 via Media3. */
   fun concatVideoSegments(segmentPaths: List<String>, callback: (Result<String>) -> Unit)
+  /** Queries real MediaCodec hardware encoder capabilities for HEVC, 4K, and 60 FPS. */
+  fun getExportCapabilities(): WireExportCapability
+  /** Opens Android document picker for background music/audio without duplicating files. */
+  fun pickAudioFile(callback: (Result<String?>) -> Unit)
+  /** Exports a Pro Editor project with trim, text overlays, color adjustments, audio gain/music, and bitrate/codec. */
+  fun exportProVideo(request: WireProVideoExportRequest, callback: (Result<String>) -> Unit)
+  /** Lists logical and physical camera lenses with focal length labels. */
+  fun getAvailableLenses(): List<WireLensInfo>
+  /** Returns real hardware limits for manual AF, AWB, ISO/shutter, and video stabilization. */
+  fun getManualControlCapabilities(): WireManualControlCapabilities
+  /** Sets manual focus distance in diopters (null restores continuous AF). */
+  fun setFocusDistance(diopters: Double?)
+  /** Sets AWB mode ('auto', 'daylight', 'cloudy', 'fluorescent', 'incandescent'). */
+  fun setWhiteBalanceMode(mode: String)
+  /** Sets manual ISO & shutter speed in ns (null values restore auto AE). */
+  fun setManualExposure(iso: Long?, exposureTimeNs: Long?)
+  /** Enables/disables Camera2 video stabilization when supported. */
+  fun setVideoStabilizationEnabled(enabled: Boolean)
+  /** Queries Android PowerManager thermal status (0 = none .. 6 = shutdown). */
+  fun getThermalStatus(): Long
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -2032,6 +2454,177 @@ interface CameraEngineHostApi {
                 reply.reply(CameraApiPigeonUtils.wrapResult(data))
               }
             }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getExportCapabilities$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getExportCapabilities())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickAudioFile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.pickAudioFile{ result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportProVideo$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as WireProVideoExportRequest
+            api.exportProVideo(requestArg) { result: Result<String> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getAvailableLenses$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getAvailableLenses())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getManualControlCapabilities$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getManualControlCapabilities())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setFocusDistance$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val dioptersArg = args[0] as Double?
+            val wrapped: List<Any?> = try {
+              api.setFocusDistance(dioptersArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setWhiteBalanceMode$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val modeArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.setWhiteBalanceMode(modeArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setManualExposure$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val isoArg = args[0] as Long?
+            val exposureTimeNsArg = args[1] as Long?
+            val wrapped: List<Any?> = try {
+              api.setManualExposure(isoArg, exposureTimeNsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setVideoStabilizationEnabled$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val enabledArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.setVideoStabilizationEnabled(enabledArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getThermalStatus$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getThermalStatus())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

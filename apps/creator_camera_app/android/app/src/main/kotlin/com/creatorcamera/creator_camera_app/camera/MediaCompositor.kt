@@ -3,6 +3,7 @@ package com.creatorcamera.creator_camera_app.camera
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaCodecList
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -10,16 +11,31 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.OverlaySettings
 import androidx.media3.common.VideoCompositorSettings
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
+import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.StaticOverlaySettings
+import androidx.media3.effect.TextOverlay
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -27,6 +43,7 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -519,6 +536,468 @@ class MediaCompositor(private val context: Context) {
             activeTransformer = transformer
             transformer.start(composition, outFile.absolutePath)
             startProgressPolling(transformer)
+        }
+    }
+
+    /**
+     * Queries real MediaCodec encoders for HEVC, 4K, and 60fps hardware capability.
+     */
+    fun getExportCapabilities(): WireExportCapability {
+        var supportsHevc = false
+        var supports4k = false
+        var supports60Fps = false
+
+        try {
+            for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+                if (!info.isEncoder) continue
+                val isHardware = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    info.isHardwareAccelerated
+                } else {
+                    !info.name.startsWith("OMX.google.", ignoreCase = true) &&
+                        !info.name.startsWith("c2.android.", ignoreCase = true)
+                }
+                for (type in info.supportedTypes) {
+                    if (type.equals(MimeTypes.VIDEO_H265, ignoreCase = true) && isHardware) {
+                        supportsHevc = true
+                    }
+                    if (type.equals(MimeTypes.VIDEO_H264, ignoreCase = true) ||
+                        type.equals(MimeTypes.VIDEO_H265, ignoreCase = true)
+                    ) {
+                        val videoCaps = try {
+                            info.getCapabilitiesForType(type)?.videoCapabilities
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (videoCaps != null) {
+                            if (videoCaps.isSizeSupported(3840, 2160) ||
+                                videoCaps.isSizeSupported(2160, 3840)
+                            ) {
+                                supports4k = true
+                            }
+                            if (videoCaps.areSizeAndRateSupported(1920, 1080, 60.0) ||
+                                videoCaps.areSizeAndRateSupported(1080, 1920, 60.0)
+                            ) {
+                                supports60Fps = true
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MediaCompositor", "Failed to query MediaCodec capabilities", e)
+        }
+
+        return WireExportCapability(
+            supportsHevc = supportsHevc,
+            supports4k = supports4k,
+            supports60Fps = supports60Fps,
+        )
+    }
+
+    /**
+     * Pro Editor export supporting clip trimming, color adjustments & filters,
+     * static text overlays, per-track audio gain + looping background music,
+     * PiP/Split-Screen layout, target bitrate, and capability-gated H.264/HEVC.
+     */
+    fun exportProVideo(
+        request: WireProVideoExportRequest,
+        callback: (Result<String>) -> Unit,
+    ) {
+        if (isExporting) {
+            callback(Result.failure(IllegalStateException("An export is already in progress.")))
+            return
+        }
+        if (!existsPath(request.primaryPath) || !existsPath(request.secondaryPath)) {
+            callback(Result.failure(IllegalArgumentException("Source clip not found.")))
+            return
+        }
+
+        val caps = getExportCapabilities()
+        var outW = (request.outputWidth.toInt().coerceIn(360, 3840)) and 1.inv()
+        var outH = (request.outputHeight.toInt().coerceIn(640, 3840)) and 1.inv()
+        if (!caps.supports4k && maxOf(outW, outH) > 1920) {
+            val scaleDown = 1920f / maxOf(outW, outH).toFloat()
+            outW = ((outW * scaleDown).toInt().coerceAtLeast(360)) and 1.inv()
+            outH = ((outH * scaleDown).toInt().coerceAtLeast(640)) and 1.inv()
+        }
+
+        val colorEffects = buildColorEffects(request)
+        val sequences = mutableListOf<EditedMediaItemSequence>()
+
+        val compositorSettings = if (request.isSplitScreen) {
+            val halfH = ((outH / 2).coerceAtLeast(240)) and 1.inv()
+            val topEffects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    halfH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            ).apply {
+                addAll(colorEffects)
+                buildTextOverlayEffect(request.textOverlays, yShiftHalf = 1)?.let { add(it) }
+            }
+            val bottomEffects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    halfH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            ).apply {
+                addAll(colorEffects)
+                buildTextOverlayEffect(request.textOverlays, yShiftHalf = 2)?.let { add(it) }
+            }
+
+            val topItem = buildClippedMediaItem(
+                path = request.primaryPath,
+                trimStartMs = request.primaryTrimStartMs,
+                trimEndMs = request.primaryTrimEndMs,
+                volume = request.primaryVolume,
+                videoEffects = topEffects,
+            )
+            val bottomItem = buildClippedMediaItem(
+                path = request.secondaryPath,
+                trimStartMs = request.secondaryTrimStartMs,
+                trimEndMs = request.secondaryTrimEndMs,
+                volume = request.secondaryVolume,
+                videoEffects = bottomEffects,
+            )
+            sequences.add(EditedMediaItemSequence.Builder(topItem).build())
+            sequences.add(EditedMediaItemSequence.Builder(bottomItem).build())
+
+            object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+                override fun getOverlaySettings(
+                    inputId: Int,
+                    presentationTimeUs: Long,
+                ): OverlaySettings {
+                    val yAnchor = if (inputId == 0) 0.5f else -0.5f
+                    return object : OverlaySettings {
+                        override fun getScale() = android.util.Pair(1f, 1f)
+                        override fun getBackgroundFrameAnchor() = android.util.Pair(0f, yAnchor)
+                        override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                    }
+                }
+            }
+        } else {
+            val primaryEffects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    outH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            ).apply {
+                addAll(colorEffects)
+                buildTextOverlayEffect(request.textOverlays, yShiftHalf = 0)?.let { add(it) }
+            }
+            val primaryItem = buildClippedMediaItem(
+                path = request.primaryPath,
+                trimStartMs = request.primaryTrimStartMs,
+                trimEndMs = request.primaryTrimEndMs,
+                volume = request.primaryVolume,
+                videoEffects = primaryEffects,
+            )
+
+            val overlayEffects = mutableListOf<Effect>().apply {
+                if (request.isCircle) {
+                    val sq = minOf(outW, outH)
+                    add(
+                        Presentation.createForWidthAndHeight(
+                            sq,
+                            sq,
+                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                        ),
+                    )
+                    add(CircleMaskEffect())
+                } else {
+                    add(
+                        Presentation.createForWidthAndHeight(
+                            outW,
+                            outH,
+                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                        ),
+                    )
+                }
+                addAll(colorEffects)
+            }
+            val secondaryItem = buildClippedMediaItem(
+                path = request.secondaryPath,
+                trimStartMs = request.secondaryTrimStartMs,
+                trimEndMs = request.secondaryTrimEndMs,
+                volume = request.secondaryVolume,
+                videoEffects = overlayEffects,
+            )
+
+            // Index 0 composites on top of index 1.
+            sequences.add(EditedMediaItemSequence.Builder(secondaryItem).build())
+            sequences.add(EditedMediaItemSequence.Builder(primaryItem).build())
+
+            val overlayScale = request.scale.toFloat().coerceIn(0.15f, 0.65f)
+            val centerNormX = request.normalizedX.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+            val centerNormY = request.normalizedY.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+            val maxOffset = (1f - overlayScale).coerceAtLeast(0f)
+            val ndcX = (centerNormX * 2f - 1f).coerceIn(-maxOffset, maxOffset)
+            val ndcY = (1f - centerNormY * 2f).coerceIn(-maxOffset, maxOffset)
+
+            object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+                override fun getOverlaySettings(
+                    inputId: Int,
+                    presentationTimeUs: Long,
+                ): OverlaySettings {
+                    return if (inputId == 0) {
+                        object : OverlaySettings {
+                            override fun getScale() = android.util.Pair(overlayScale, overlayScale)
+                            override fun getBackgroundFrameAnchor() = android.util.Pair(ndcX, ndcY)
+                            override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                        }
+                    } else {
+                        object : OverlaySettings {
+                            override fun getScale() = android.util.Pair(1f, 1f)
+                            override fun getBackgroundFrameAnchor() = android.util.Pair(0f, 0f)
+                            override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                        }
+                    }
+                }
+            }
+        }
+
+        val musicPath = request.musicPath
+        if (musicPath != null && existsPath(musicPath) && request.musicVolume > 0.01 && hasAudioTrack(musicPath)) {
+            val musicVol = request.musicVolume.toFloat().coerceIn(0f, 2f)
+            val musicProcessors: List<AudioProcessor> =
+                if (kotlin.math.abs(musicVol - 1f) > 0.02f) {
+                    listOf(VolumeAudioProcessor(musicVol))
+                } else {
+                    emptyList()
+                }
+            val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(musicPath)))
+                .setEffects(Effects(musicProcessors, emptyList()))
+                .build()
+            sequences.add(
+                EditedMediaItemSequence.Builder(musicItem)
+                    .setIsLooping(true)
+                    .build(),
+            )
+        }
+
+        val composition = Composition.Builder(sequences)
+            .setVideoCompositorSettings(compositorSettings)
+            .build()
+
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val prefix = if (request.isSplitScreen) "EXPORT_SPLIT" else "EXPORT_PRO"
+        val outFile = File(mediaRootDir, "${prefix}_$stamp.mp4")
+
+        val mimeType = if (request.useHevc && caps.supportsHevc) {
+            MimeTypes.VIDEO_H265
+        } else {
+            MimeTypes.VIDEO_H264
+        }
+        val targetBitrate = request.videoBitrateBps.toInt().coerceIn(1_500_000, 50_000_000)
+        val encoderFactory = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(
+                VideoEncoderSettings.Builder()
+                    .setBitrate(targetBitrate)
+                    .build(),
+            )
+            .build()
+
+        mainHandler.post {
+            isExporting = true
+            progress = 0.0
+            outputPath = outFile.absolutePath
+            lastError = null
+
+            var resolved = false
+            val transformer = Transformer.Builder(context)
+                .setEncoderFactory(encoderFactory)
+                .setVideoMimeType(mimeType)
+                .addListener(
+                    object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            stopProgressPolling()
+                            isExporting = false
+                            progress = 1.0
+                            activeTransformer = null
+                            Thread { publishVideoToGallery(outFile) }.start()
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.success(outFile.absolutePath))
+                            }
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            stopProgressPolling()
+                            isExporting = false
+                            lastError = "${exportException.errorCodeName}: ${exportException.message ?: "Pro export failed"}"
+                            Log.e("MediaCompositor", "Pro export failed: $lastError", exportException)
+                            activeTransformer = null
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.failure(exportException))
+                            }
+                        }
+                    },
+                )
+                .build()
+
+            activeTransformer = transformer
+            transformer.start(composition, outFile.absolutePath)
+            startProgressPolling(transformer)
+        }
+    }
+
+    private fun buildClippedMediaItem(
+        path: String,
+        trimStartMs: Long,
+        trimEndMs: Long,
+        volume: Double,
+        videoEffects: List<Effect>,
+    ): EditedMediaItem {
+        val builder = MediaItem.Builder().setUri(resolveUri(path))
+        val startMs = trimStartMs.coerceAtLeast(0L)
+        val endMs = trimEndMs.coerceAtLeast(0L)
+        if (startMs > 0L || endMs > startMs) {
+            val clipBuilder = MediaItem.ClippingConfiguration.Builder()
+            if (startMs > 0L) clipBuilder.setStartPositionMs(startMs)
+            if (endMs > startMs) clipBuilder.setEndPositionMs(endMs)
+            builder.setClippingConfiguration(clipBuilder.build())
+        }
+        val hasAudio = hasAudioTrack(path)
+        val vol = volume.toFloat().coerceIn(0f, 2f)
+        val removeAudio = !hasAudio || vol <= 0.01f
+        val audioProcessors: List<AudioProcessor> =
+            if (!removeAudio && kotlin.math.abs(vol - 1f) > 0.02f) {
+                listOf(VolumeAudioProcessor(vol))
+            } else {
+                emptyList()
+            }
+        return EditedMediaItem.Builder(builder.build())
+            .setRemoveAudio(removeAudio)
+            .setEffects(Effects(audioProcessors, videoEffects))
+            .build()
+    }
+
+    private fun buildColorEffects(request: WireProVideoExportRequest): List<Effect> {
+        val effects = mutableListOf<Effect>()
+        val brightness = request.brightness.toFloat().coerceIn(-0.8f, 0.8f)
+        if (kotlin.math.abs(brightness) > 0.01f) {
+            effects.add(Brightness(brightness))
+        }
+        val presetContrast = if (request.filterPreset == "vivid") 0.10f else 0f
+        val contrast = (request.contrast.toFloat() + presetContrast).coerceIn(-0.8f, 0.8f)
+        if (kotlin.math.abs(contrast) > 0.01f) {
+            effects.add(Contrast(contrast))
+        }
+        val satDelta = (request.saturation.toFloat() - 1f) * 100f
+        when (request.filterPreset) {
+            "mono" -> effects.add(HslAdjustment.Builder().adjustSaturation(-100f).build())
+            "warm" -> effects.add(
+                HslAdjustment.Builder()
+                    .adjustHue(-10f)
+                    .adjustSaturation((satDelta + 12f).coerceIn(-100f, 100f))
+                    .build(),
+            )
+            "cool" -> effects.add(
+                HslAdjustment.Builder()
+                    .adjustHue(12f)
+                    .adjustSaturation((satDelta - 5f).coerceIn(-100f, 100f))
+                    .build(),
+            )
+            "vivid" -> effects.add(
+                HslAdjustment.Builder()
+                    .adjustSaturation((satDelta + 28f).coerceIn(-100f, 100f))
+                    .build(),
+            )
+            else -> {
+                if (kotlin.math.abs(satDelta) > 1f) {
+                    effects.add(
+                        HslAdjustment.Builder()
+                            .adjustSaturation(satDelta.coerceIn(-100f, 100f))
+                            .build(),
+                    )
+                }
+            }
+        }
+        return effects
+    }
+
+    private fun buildTextOverlayEffect(
+        specs: List<WireTextOverlaySpec>,
+        yShiftHalf: Int,
+    ): OverlayEffect? {
+        val overlays = mutableListOf<TextureOverlay>()
+        for (spec in specs) {
+            if (spec.text.isBlank()) continue
+            val ny = spec.normalizedY.toFloat().coerceIn(0.05f, 0.95f)
+            if (yShiftHalf == 1 && ny >= 0.5f) continue
+            if (yShiftHalf == 2 && ny < 0.5f) continue
+
+            val localNormY = when (yShiftHalf) {
+                1 -> (ny * 2f).coerceIn(0.08f, 0.92f)
+                2 -> ((ny - 0.5f) * 2f).coerceIn(0.08f, 0.92f)
+                else -> ny
+            }
+            val localNormX = spec.normalizedX.toFloat().coerceIn(0.10f, 0.90f)
+            val ndcX = localNormX * 2f - 1f
+            val ndcY = 1f - localNormY * 2f
+
+            val sizeRatio = ((spec.fontSize.toFloat() / 22f).coerceIn(0.6f, 2.8f)) *
+                if (yShiftHalf > 0) 1.35f else 1f
+            val spannable = SpannableString(" ${spec.text.trim()} ").apply {
+                setSpan(
+                    RelativeSizeSpan(sizeRatio),
+                    0,
+                    length,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                setSpan(
+                    ForegroundColorSpan(spec.colorValue.toInt()),
+                    0,
+                    length,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                val bgArgb = spec.backgroundColorValue.toInt()
+                val bgAlpha = (bgArgb ushr 24) and 0xFF
+                if (bgAlpha > 0) {
+                    setSpan(
+                        BackgroundColorSpan(bgArgb),
+                        0,
+                        length,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+                    )
+                }
+            }
+            val settings = StaticOverlaySettings.Builder()
+                .setBackgroundFrameAnchor(ndcX, ndcY)
+                .setOverlayFrameAnchor(0f, 0f)
+                .build()
+            overlays.add(TextOverlay.createStaticTextOverlay(spannable, settings))
+        }
+        return if (overlays.isEmpty()) null else OverlayEffect(overlays)
+    }
+
+    private fun hasAudioTrack(path: String): Boolean {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (path.startsWith("content://")) {
+                retriever.setDataSource(context, Uri.parse(path))
+            } else {
+                retriever.setDataSource(path)
+            }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+        } catch (_: Exception) {
+            false
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+                // Safe teardown.
+            }
         }
     }
 

@@ -12,6 +12,7 @@ class CameraEngineHostApiImpl(
     private val compositor: MediaCompositor,
     private val volumeShutterToggle: (Boolean) -> Unit,
     private val videoPicker: ((Result<String?>) -> Unit) -> Unit,
+    private val audioPicker: ((Result<String?>) -> Unit) -> Unit,
     private val permissionRequester: ((Result<WirePermissionStatus>) -> Unit) -> Unit,
 ) : CameraEngineHostApi {
 
@@ -248,6 +249,51 @@ class CameraEngineHostApiImpl(
         compositor.concatVideoSegments(segmentPaths) { result ->
             callback(result.mapError("CONCAT_ERROR"))
         }
+    }
+
+    override fun getExportCapabilities(): WireExportCapability {
+        return compositor.getExportCapabilities()
+    }
+
+    override fun pickAudioFile(callback: (Result<String?>) -> Unit) {
+        audioPicker(callback)
+    }
+
+    override fun exportProVideo(
+        request: WireProVideoExportRequest,
+        callback: (Result<String>) -> Unit,
+    ) {
+        compositor.exportProVideo(request) { result ->
+            callback(result.mapError("PRO_EXPORT_ERROR"))
+        }
+    }
+
+    override fun getAvailableLenses(): List<WireLensInfo> {
+        return controller.getAvailableLenses()
+    }
+
+    override fun getManualControlCapabilities(): WireManualControlCapabilities {
+        return controller.getManualControlCapabilities()
+    }
+
+    override fun setFocusDistance(diopters: Double?) {
+        controller.setFocusDistance(diopters)
+    }
+
+    override fun setWhiteBalanceMode(mode: String) {
+        controller.setWhiteBalanceMode(mode)
+    }
+
+    override fun setManualExposure(iso: Long?, exposureTimeNs: Long?) {
+        controller.setManualExposure(iso?.toInt(), exposureTimeNs)
+    }
+
+    override fun setVideoStabilizationEnabled(enabled: Boolean) {
+        controller.setVideoStabilizationEnabled(enabled)
+    }
+
+    override fun getThermalStatus(): Long {
+        return controller.getThermalStatus().toLong()
     }
 
     private fun <T> Result<T>.mapError(code: String): Result<T> {

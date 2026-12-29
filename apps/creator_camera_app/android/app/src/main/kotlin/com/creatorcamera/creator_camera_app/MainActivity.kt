@@ -23,8 +23,10 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private val permissionRequestCode = 4001
     private val pickVideoRequestCode = 4002
+    private val pickAudioRequestCode = 4003
     private var pendingPermissionCallback: ((Result<WirePermissionStatus>) -> Unit)? = null
     private var pendingPickVideoCallback: ((Result<String?>) -> Unit)? = null
+    private var pendingPickAudioCallback: ((Result<String?>) -> Unit)? = null
     private var cameraController: Camera2SessionController? = null
     private var mediaCompositor: MediaCompositor? = null
     private var hardwareEventsApi: CameraHardwareEventsApi? = null
@@ -60,6 +62,7 @@ class MainActivity : FlutterActivity() {
                 compositor = compositor,
                 volumeShutterToggle = { enabled -> volumeShutterEnabled = enabled },
                 videoPicker = ::launchVideoPicker,
+                audioPicker = ::launchAudioPicker,
                 permissionRequester = ::requestCameraAndMicPermissions,
             ),
         )
@@ -82,27 +85,42 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun launchVideoPicker(callback: (Result<String?>) -> Unit) {
-        if (pendingPickVideoCallback != null) {
-            callback(Result.success(null))
-            return
+        launchDocumentPicker("video/*", pickVideoRequestCode, callback) {
+            pendingPickVideoCallback = it
         }
-        pendingPickVideoCallback = callback
+    }
+
+    private fun launchAudioPicker(callback: (Result<String?>) -> Unit) {
+        launchDocumentPicker("audio/*", pickAudioRequestCode, callback) {
+            pendingPickAudioCallback = it
+        }
+    }
+
+    private fun launchDocumentPicker(
+        mime: String,
+        code: Int,
+        callback: (Result<String?>) -> Unit,
+        assign: (((Result<String?>) -> Unit)) -> Unit,
+    ) {
+        assign(callback)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "video/*"
+            type = mime
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         @Suppress("DEPRECATION")
-        startActivityForResult(intent, pickVideoRequestCode)
+        startActivityForResult(intent, code)
     }
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != pickVideoRequestCode) return
-        val callback = pendingPickVideoCallback ?: return
-        pendingPickVideoCallback = null
+        val callback = when (requestCode) {
+            pickVideoRequestCode -> pendingPickVideoCallback.also { pendingPickVideoCallback = null }
+            pickAudioRequestCode -> pendingPickAudioCallback.also { pendingPickAudioCallback = null }
+            else -> return
+        } ?: return
 
         val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
         if (uri != null) {

@@ -2,14 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:camera_engine/camera_engine.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
 import 'export_screen.dart';
+import 'pro_editor_panels.dart';
 
-/// Real picture-in-picture dual-video editor backed by [MediaProject].
+enum _EditorToolTab { layout, trim, text, color, audio }
+
+/// Pro dual-video editor supporting PiP & Split-Screen, undo/redo, clip trimming,
+/// draggable text overlays, color adjustments/presets, multi-track audio mixing,
+/// and capability-gated H.264/HEVC MP4 export via Media3 Transformer.
 class DualVideoEditorScreen extends StatefulWidget {
   const DualVideoEditorScreen({
     super.key,
@@ -38,181 +42,230 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   late String _primaryPath;
   late String _secondaryPath;
   late PipOverlaySettings _overlay;
-  bool _isSplitScreen = false;
+  late bool _isSplitScreen;
+  late VideoAdjustments _adjustments;
+  late List<TextOverlayItem> _textOverlays;
+  late AudioTrackSettings _audioSettings;
+  late ExportSettings _exportSettings;
+  late EditorHistory<MediaProject> _history;
+
+  int _primaryTrimStartMs = 0;
+  int _primaryTrimEndMs = 0;
+  int _secondaryTrimStartMs = 0;
+  int _secondaryTrimEndMs = 0;
+
+  _EditorToolTab _activeTab = _EditorToolTab.layout;
+
   bool _isPlaying = true;
   int _positionMs = 0;
-  int _durationMs = 0;
-  int _outputWidth = 720;
-  int _outputHeight = 1280;
+  int _primaryDurationMs = 10000;
+  int _secondaryDurationMs = 10000;
 
   @override
   void initState() {
     super.initState();
+    final existing = widget.existingProject;
     _projectId =
-        widget.existingProject?.id ??
-        'seq_${DateTime.now().millisecondsSinceEpoch}';
+        existing?.id ?? 'proj_${DateTime.now().millisecondsSinceEpoch}';
     _primaryPath = widget.primaryVideoPath;
     _secondaryPath = widget.secondaryVideoPath;
-    _overlay = widget.existingProject?.pipOverlay ?? const PipOverlaySettings();
-    _isSplitScreen =
-        widget.existingProject?.title.contains('Split') ?? false;
-    unawaited(_loadMetadataAndSave());
+    _overlay = existing?.pipOverlay ?? const PipOverlaySettings();
+    _isSplitScreen = existing?.title.contains('Split') ?? false;
+    _adjustments = existing?.adjustments ?? const VideoAdjustments();
+    _textOverlays = List<TextOverlayItem>.from(existing?.textOverlays ?? const []);
+    _audioSettings = existing?.audioSettings ?? _initialAudioFromOverlay(_overlay);
+    _exportSettings =
+        existing?.exportSettings ??
+        const ExportSettings(
+          width: 720,
+          height: 1280,
+          fps: 30,
+          videoBitrateBps: 8000000,
+        );
+
+    final primaryClip = existing?.tracks
+        .where((t) => t.role == TrackRole.primaryVideo)
+        .expand((t) => t.clips)
+        .firstOrNull;
+    final secondaryClip = existing?.tracks
+        .where((t) => t.role == TrackRole.secondaryVideo)
+        .expand((t) => t.clips)
+        .firstOrNull;
+
+    _primaryTrimStartMs = primaryClip?.startMs ?? 0;
+    _primaryTrimEndMs = primaryClip?.endMs ?? 0;
+    _secondaryTrimStartMs = secondaryClip?.startMs ?? 0;
+    _secondaryTrimEndMs = secondaryClip?.endMs ?? 0;
+    if ((primaryClip?.durationMs ?? 0) > 0) {
+      _primaryDurationMs = primaryClip!.durationMs;
+    }
+    if ((secondaryClip?.durationMs ?? 0) > 0) {
+      _secondaryDurationMs = secondaryClip!.durationMs;
+    }
+
+    _history = EditorHistory<MediaProject>(_buildProjectSnapshot());
+    unawaited(_loadMetadata());
+    _startSyncTimer();
+  }
+
+  AudioTrackSettings _initialAudioFromOverlay(PipOverlaySettings overlay) {
+    return switch (overlay.audioSource) {
+      AudioSourceMix.primaryOnly => const AudioTrackSettings(
+          primaryVolume: 1.0,
+          secondaryVolume: 0.0,
+        ),
+      AudioSourceMix.secondaryOnly => const AudioTrackSettings(
+          primaryVolume: 0.0,
+          secondaryVolume: 1.0,
+        ),
+      AudioSourceMix.both => const AudioTrackSettings(
+          primaryVolume: 1.0,
+          secondaryVolume: 1.0,
+        ),
+    };
   }
 
   @override
   void dispose() {
     _syncTimer?.cancel();
     _persistDebounce?.cancel();
+    unawaited(_primaryChannel?.invokeMethod<void>('pause'));
+    unawaited(_secondaryChannel?.invokeMethod<void>('pause'));
     super.dispose();
   }
 
-  Future<void> _loadMetadataAndSave() async {
+  Future<void> _loadMetadata() async {
     try {
-      final primaryMeta = await _client.getVideoMetadata(_primaryPath);
-      if (mounted) {
-        setState(() {
-          _durationMs = primaryMeta.durationMs;
-          if (primaryMeta.width > 0 && primaryMeta.height > 0) {
-            _outputWidth = primaryMeta.width.clamp(360, 1080);
-            _outputHeight = primaryMeta.height.clamp(640, 1920);
+      final pMeta = await _client.getVideoMetadata(_primaryPath);
+      final sMeta = await _client.getVideoMetadata(_secondaryPath);
+      if (!mounted) return;
+      setState(() {
+        if (pMeta.durationMs > 0) {
+          _primaryDurationMs = pMeta.durationMs;
+          if (_primaryTrimEndMs <= _primaryTrimStartMs ||
+              _primaryTrimEndMs > pMeta.durationMs) {
+            _primaryTrimEndMs = pMeta.durationMs;
           }
-        });
-      }
+        }
+        if (sMeta.durationMs > 0) {
+          _secondaryDurationMs = sMeta.durationMs;
+          if (_secondaryTrimEndMs <= _secondaryTrimStartMs ||
+              _secondaryTrimEndMs > sMeta.durationMs) {
+            _secondaryTrimEndMs = sMeta.durationMs;
+          }
+        }
+      });
       await _persistProject();
     } catch (_) {
-      // Non-fatal metadata load.
+      // Safe fallback; PlatformViews handle missing/transient metadata.
     }
   }
 
-  Future<void> _persistProject() async {
-    final now = DateTime.now().toUtc();
-    final project = MediaProject(
+  MediaProject _buildProjectSnapshot() {
+    final now = DateTime.now();
+    return MediaProject(
       id: _projectId,
       title: _isSplitScreen ? 'Dual Clip (Split)' : 'Sequential PiP',
       createdAt: widget.existingProject?.createdAt ?? now,
       updatedAt: now,
       aspectRatio: ProjectAspectRatio.vertical9x16,
       captureMode: CaptureMode.sequential,
-      pipOverlay: _overlay,
-      exportSettings: ExportSettings(
-        width: _outputWidth,
-        height: _outputHeight,
-        fps: 30,
-        videoBitrateBps: 8_000_000,
-      ),
       tracks: [
         MediaTrack(
-          id: 'primary',
+          id: 'track_primary',
           role: TrackRole.primaryVideo,
           clips: [
             MediaClip(
               id: 'clip_primary',
               sourceUri: _primaryPath,
               cameraFacing: CameraFacing.back,
-              startMs: 0,
-              endMs: _durationMs,
+              startMs: _primaryTrimStartMs,
+              endMs: _primaryTrimEndMs,
               timelineOffsetMs: 0,
-              durationMs: _durationMs,
-              isMuted: _overlay.audioSource == AudioSourceMix.secondaryOnly,
+              durationMs: _primaryDurationMs,
+              isMuted: _audioSettings.primaryVolume <= 0.01,
             ),
           ],
         ),
         MediaTrack(
-          id: 'secondary',
+          id: 'track_secondary',
           role: TrackRole.secondaryVideo,
           clips: [
             MediaClip(
               id: 'clip_secondary',
               sourceUri: _secondaryPath,
               cameraFacing: CameraFacing.front,
-              startMs: 0,
-              endMs: _durationMs,
+              startMs: _secondaryTrimStartMs,
+              endMs: _secondaryTrimEndMs,
               timelineOffsetMs: 0,
-              durationMs: _durationMs,
-              isMuted: _overlay.audioSource == AudioSourceMix.primaryOnly,
+              durationMs: _secondaryDurationMs,
+              isMuted: _audioSettings.secondaryVolume <= 0.01,
             ),
           ],
         ),
       ],
+      pipOverlay: _overlay,
+      textOverlays: _textOverlays,
+      adjustments: _adjustments,
+      audioSettings: _audioSettings,
+      exportSettings: _exportSettings,
     );
+  }
+
+  void _commitHistorySnapshot() {
+    _history.push(_buildProjectSnapshot());
+    _schedulePersist();
+  }
+
+  void _applyProjectSnapshot(MediaProject snapshot) {
+    final pClip = snapshot.tracks
+        .where((t) => t.role == TrackRole.primaryVideo)
+        .expand((t) => t.clips)
+        .firstOrNull;
+    final sClip = snapshot.tracks
+        .where((t) => t.role == TrackRole.secondaryVideo)
+        .expand((t) => t.clips)
+        .firstOrNull;
+
+    setState(() {
+      if (pClip != null) {
+        _primaryPath = pClip.sourceUri;
+        _primaryTrimStartMs = pClip.startMs;
+        _primaryTrimEndMs = pClip.endMs;
+      }
+      if (sClip != null) {
+        _secondaryPath = sClip.sourceUri;
+        _secondaryTrimStartMs = sClip.startMs;
+        _secondaryTrimEndMs = sClip.endMs;
+      }
+      _overlay = snapshot.pipOverlay ?? const PipOverlaySettings();
+      _isSplitScreen = snapshot.title.contains('Split');
+      _adjustments = snapshot.adjustments;
+      _textOverlays = List<TextOverlayItem>.from(snapshot.textOverlays);
+      _audioSettings = snapshot.audioSettings;
+      _exportSettings = snapshot.exportSettings;
+    });
+    unawaited(_syncPreviewAudio());
+    _schedulePersist();
+  }
+
+  void _undo() {
+    final prev = _history.undo();
+    if (prev != null) _applyProjectSnapshot(prev);
+  }
+
+  void _redo() {
+    final next = _history.redo();
+    if (next != null) _applyProjectSnapshot(next);
+  }
+
+  Future<void> _persistProject() async {
+    final project = _buildProjectSnapshot();
     try {
       await _client.saveProjectJson(_projectId, jsonEncode(project.toJson()));
     } catch (_) {
-      // Non-fatal local persistence.
+      // Offline persistence errors do not block preview.
     }
-  }
-
-  void _onPrimaryCreated(int viewId) {
-    _primaryChannel = MethodChannel('com.creatorcamera/video_player_$viewId');
-    _applyAudioMix();
-    _startSyncTimer();
-  }
-
-  void _onSecondaryCreated(int viewId) {
-    _secondaryChannel = MethodChannel('com.creatorcamera/video_player_$viewId');
-    _applyAudioMix();
-  }
-
-  void _startSyncTimer() {
-    _syncTimer?.cancel();
-    _syncTimer = Timer.periodic(const Duration(milliseconds: 350), (_) async {
-      final primary = _primaryChannel;
-      if (primary == null || !mounted || !_isPlaying) return;
-      try {
-        final state = await primary.invokeMapMethod<String, Object?>(
-          'getState',
-        );
-        if (state == null || !mounted) return;
-        setState(() {
-          _positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
-          final d = (state['durationMs'] as num?)?.toInt() ?? 0;
-          if (d > 0) _durationMs = d;
-          _isPlaying = state['isPlaying'] as bool? ?? false;
-        });
-      } catch (_) {
-        // Ignore transient poll errors.
-      }
-    });
-  }
-
-  Future<void> _togglePlayPause() async {
-    final cmd = _isPlaying ? 'pause' : 'play';
-    await Future.wait([
-      if (_primaryChannel != null) _primaryChannel!.invokeMethod<void>(cmd),
-      if (_secondaryChannel != null) _secondaryChannel!.invokeMethod<void>(cmd),
-    ]);
-    if (mounted) setState(() => _isPlaying = !_isPlaying);
-  }
-
-  Future<void> _seekTo(double ms) async {
-    final target = ms.toInt();
-    await Future.wait([
-      if (_primaryChannel != null)
-        _primaryChannel!.invokeMethod<void>('seekTo', target),
-      if (_secondaryChannel != null)
-        _secondaryChannel!.invokeMethod<void>('seekTo', target),
-    ]);
-    if (mounted) setState(() => _positionMs = target);
-  }
-
-  Future<void> _applyAudioMix() async {
-    final mutePrimary = _overlay.audioSource == AudioSourceMix.secondaryOnly;
-    final muteSecondary = _overlay.audioSource == AudioSourceMix.primaryOnly;
-    await Future.wait([
-      if (_primaryChannel != null)
-        _primaryChannel!.invokeMethod<void>('setMuted', mutePrimary),
-      if (_secondaryChannel != null)
-        _secondaryChannel!.invokeMethod<void>('setMuted', muteSecondary),
-    ]);
-  }
-
-  void _updateOverlay(PipOverlaySettings next) {
-    final audioChanged = next.audioSource != _overlay.audioSource;
-    setState(() => _overlay = next);
-    if (audioChanged) {
-      unawaited(_applyAudioMix());
-    }
-    _schedulePersist();
   }
 
   void _schedulePersist() {
@@ -222,60 +275,339 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     });
   }
 
-  void _setCorner(double x, double y) {
-    _updateOverlay(_overlay.copyWith(normalizedX: x, normalizedY: y));
+  void _onPrimaryCreated(int viewId) {
+    _primaryChannel = MethodChannel('com.creatorcamera/video_player_$viewId');
+    unawaited(_syncPreviewAudio());
+  }
+
+  void _onSecondaryCreated(int viewId) {
+    _secondaryChannel = MethodChannel('com.creatorcamera/video_player_$viewId');
+    unawaited(_syncPreviewAudio());
+  }
+
+  Future<void> _syncPreviewAudio() async {
+    await _primaryChannel?.invokeMethod<void>(
+      'setVolume',
+      _audioSettings.primaryVolume.clamp(0.0, 1.0),
+    );
+    await _secondaryChannel?.invokeMethod<void>(
+      'setVolume',
+      _audioSettings.secondaryVolume.clamp(0.0, 1.0),
+    );
+  }
+
+  void _startSyncTimer() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 250), (_) async {
+      if (!mounted || _primaryChannel == null) return;
+      try {
+        final state = await _primaryChannel!.invokeMapMethod<String, Object?>(
+          'getState',
+        );
+        if (!mounted || state == null) return;
+        final pos = (state['positionMs'] as num?)?.toInt() ?? 0;
+        final dur = (state['durationMs'] as num?)?.toInt() ?? _primaryDurationMs;
+        final trimEnd = _primaryTrimEndMs > _primaryTrimStartMs
+            ? _primaryTrimEndMs
+            : dur;
+        if (_isPlaying && trimEnd > 0 && pos >= trimEnd) {
+          await _seekTo(_primaryTrimStartMs);
+          return;
+        }
+        setState(() {
+          _positionMs = pos;
+          if (dur > 0) _primaryDurationMs = dur;
+          _isPlaying = (state['isPlaying'] as bool?) ?? _isPlaying;
+        });
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _togglePlayPause() async {
+    final nextPlay = !_isPlaying;
+    setState(() => _isPlaying = nextPlay);
+    final cmd = nextPlay ? 'play' : 'pause';
+    await _primaryChannel?.invokeMethod<void>(cmd);
+    await _secondaryChannel?.invokeMethod<void>(cmd);
+  }
+
+  Future<void> _seekTo(int ms) async {
+    setState(() => _positionMs = ms);
+    await _primaryChannel?.invokeMethod<void>('seekTo', ms);
+    final secTarget = (_secondaryTrimStartMs + (ms - _primaryTrimStartMs))
+        .clamp(0, _secondaryDurationMs);
+    await _secondaryChannel?.invokeMethod<void>('seekTo', secTarget);
+  }
+
+  void _updateOverlay(PipOverlaySettings next, {bool commit = true}) {
+    setState(() => _overlay = next);
+    if (commit) {
+      _commitHistorySnapshot();
+    } else {
+      _schedulePersist();
+    }
   }
 
   void _swapClips() {
     setState(() {
-      final tmp = _primaryPath;
+      final tmpPath = _primaryPath;
       _primaryPath = _secondaryPath;
-      _secondaryPath = tmp;
+      _secondaryPath = tmpPath;
+
+      final tmpDur = _primaryDurationMs;
+      _primaryDurationMs = _secondaryDurationMs;
+      _secondaryDurationMs = tmpDur;
+
+      final tmpStart = _primaryTrimStartMs;
+      _primaryTrimStartMs = _secondaryTrimStartMs;
+      _secondaryTrimStartMs = tmpStart;
+
+      final tmpEnd = _primaryTrimEndMs;
+      _primaryTrimEndMs = _secondaryTrimEndMs;
+      _secondaryTrimEndMs = tmpEnd;
     });
-    _schedulePersist();
+    _commitHistorySnapshot();
+  }
+
+  Future<void> _pickMusic() async {
+    try {
+      final uri = await _client.pickAudioFile();
+      if (!mounted || uri == null || uri.isEmpty) return;
+      setState(() {
+        _audioSettings = _audioSettings.copyWith(musicUri: uri);
+      });
+      _commitHistorySnapshot();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not pick audio: $e')),
+      );
+    }
+  }
+
+  Future<void> _openTextDialog({TextOverlayItem? editing}) async {
+    final controller = TextEditingController(text: editing?.text ?? '');
+    var fontSize = editing?.fontSize ?? 24.0;
+    var colorVal = editing?.colorValue ?? 0xFFFFFFFF;
+    var bgColorVal = editing?.backgroundColorValue ?? 0x99000000;
+
+    final result = await showDialog<TextOverlayItem>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(editing == null ? 'Add Text Overlay' : 'Edit Text'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'Overlay Text',
+                    hintText: 'e.g. Behind the scenes',
+                  ),
+                ),
+                Row(
+                  children: [
+                    const Text('Size', style: TextStyle(fontSize: 13)),
+                    Expanded(
+                      child: Slider(
+                        value: fontSize.clamp(16.0, 42.0),
+                        min: 16,
+                        max: 42,
+                        onChanged: (v) => setDialogState(() => fontSize = v),
+                      ),
+                    ),
+                    Text('${fontSize.round()}'),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final c in const [
+                      0xFFFFFFFF,
+                      0xFFFFD54F,
+                      0xFF4DD0E1,
+                      0xFFFF5252,
+                      0xFF111111,
+                    ])
+                      GestureDetector(
+                        onTap: () => setDialogState(() => colorVal = c),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: colorVal == c
+                                  ? Colors.amber
+                                  : Colors.white24,
+                              width: colorVal == c ? 2.5 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Pill Bg'),
+                      selected: bgColorVal != 0x00000000,
+                      onSelected: (_) =>
+                          setDialogState(() => bgColorVal = 0x99000000),
+                    ),
+                    ChoiceChip(
+                      label: const Text('No Bg'),
+                      selected: bgColorVal == 0x00000000,
+                      onSelected: (_) =>
+                          setDialogState(() => bgColorVal = 0x00000000),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (editing != null)
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(
+                  editing.copyWith(text: ''),
+                ),
+                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                child: const Text('Delete'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final txt = controller.text.trim();
+                if (txt.isEmpty) return;
+                Navigator.of(ctx).pop(
+                  TextOverlayItem(
+                    id: editing?.id ??
+                        'txt_${DateTime.now().millisecondsSinceEpoch}',
+                    text: txt,
+                    normalizedX: editing?.normalizedX ?? 0.5,
+                    normalizedY: editing?.normalizedY ?? 0.22,
+                    fontSize: fontSize,
+                    colorValue: colorVal,
+                    backgroundColorValue: bgColorVal,
+                  ),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.text.isEmpty && editing != null) {
+        _textOverlays.removeWhere((e) => e.id == editing.id);
+      } else if (editing != null) {
+        final idx = _textOverlays.indexWhere((e) => e.id == editing.id);
+        if (idx >= 0) {
+          _textOverlays[idx] = result;
+        }
+      } else {
+        _textOverlays.add(result);
+      }
+    });
+    _commitHistorySnapshot();
   }
 
   Future<void> _openExport() async {
+    await _primaryChannel?.invokeMethod<void>('pause');
+    await _secondaryChannel?.invokeMethod<void>('pause');
+    if (mounted) setState(() => _isPlaying = false);
+    await _persistProject();
+
+    var caps = const ExportCapabilityReport(
+      supportsHevc: false,
+      supports4k: false,
+      supports60Fps: false,
+    );
+    try {
+      caps = await _client.getExportCapabilities();
+    } catch (_) {}
+
+    if (!mounted) return;
+    final config = await showModalBottomSheet<ProExportConfig>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ProExportOptionsSheet(
+        capabilities: caps,
+        initialSettings: _exportSettings,
+      ),
+    );
+    if (config == null || !mounted) return;
+
+    _exportSettings = ExportSettings(
+      width: config.width,
+      height: config.height,
+      fps: config.fps,
+      videoBitrateBps: config.bitrateBps,
+      codec: config.useHevc ? VideoCodec.hevc : VideoCodec.h264,
+    );
     await _persistProject();
     if (!mounted) return;
-    await Future.wait([
-      if (_primaryChannel != null) _primaryChannel!.invokeMethod<void>('pause'),
-      if (_secondaryChannel != null)
-        _secondaryChannel!.invokeMethod<void>('pause'),
-    ]);
-    if (!mounted) return;
-
-    final audioMix = switch (_overlay.audioSource) {
-      AudioSourceMix.primaryOnly => AudioMixMode.primaryOnly,
-      AudioSourceMix.secondaryOnly => AudioMixMode.secondaryOnly,
-      AudioSourceMix.both => AudioMixMode.both,
-    };
 
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ExportScreen(
-          request: PipExportRequest(
+          proRequest: ProVideoExportRequest(
             primaryPath: _primaryPath,
             secondaryPath: _secondaryPath,
+            isSplitScreen: _isSplitScreen,
+            isCircle: _overlay.shape == OverlayShape.circle,
             normalizedX: _overlay.normalizedX,
             normalizedY: _overlay.normalizedY,
             scale: _overlay.scale,
-            isCircle: _overlay.shape == OverlayShape.circle,
-            isSplitScreen: _isSplitScreen,
-            audioMix: audioMix,
-            outputWidth: _outputWidth,
-            outputHeight: _outputHeight,
+            primaryTrimStartMs: _primaryTrimStartMs,
+            primaryTrimEndMs: _primaryTrimEndMs,
+            secondaryTrimStartMs: _secondaryTrimStartMs,
+            secondaryTrimEndMs: _secondaryTrimEndMs,
+            brightness: _adjustments.brightness,
+            contrast: _adjustments.contrast,
+            saturation: _adjustments.saturation,
+            filterPreset: _adjustments.filterPreset,
+            primaryVolume: _audioSettings.primaryVolume,
+            secondaryVolume: _audioSettings.secondaryVolume,
+            musicPath: _audioSettings.musicUri,
+            musicVolume: _audioSettings.musicVolume,
+            textOverlays: _textOverlays
+                .map(
+                  (t) => TextOverlaySpec(
+                    text: t.text,
+                    normalizedX: t.normalizedX,
+                    normalizedY: t.normalizedY,
+                    fontSize: t.fontSize,
+                    colorValue: t.colorValue,
+                    backgroundColorValue: t.backgroundColorValue,
+                  ),
+                )
+                .toList(),
+            outputWidth: config.width,
+            outputHeight: config.height,
+            fps: config.fps,
+            videoBitrateBps: config.bitrateBps,
+            useHevc: config.useHevc,
           ),
         ),
       ),
     );
-  }
-
-  String _formatMs(int ms) {
-    final total = (ms / 1000).floor();
-    final m = (total ~/ 60).toString().padLeft(2, '0');
-    final s = (total % 60).toString().padLeft(2, '0');
-    return '$m:$s';
   }
 
   @override
@@ -287,14 +619,31 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Dual Video Editor'),
+        title: const Text('Pro Editor', style: TextStyle(fontSize: 17)),
         actions: [
-          FilledButton.icon(
-            onPressed: _openExport,
-            icon: const Icon(Icons.file_download, size: 18),
-            label: const Text('Export'),
+          IconButton(
+            tooltip: 'Undo',
+            onPressed: _history.canUndo ? _undo : null,
+            icon: const Icon(Icons.undo, size: 20),
           ),
-          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Redo',
+            onPressed: _history.canRedo ? _redo : null,
+            icon: const Icon(Icons.redo, size: 20),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: FilledButton.icon(
+              onPressed: _openExport,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.amber,
+                foregroundColor: Colors.black,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text('Export'),
+            ),
+          ),
         ],
       ),
       body: Column(
@@ -302,161 +651,177 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                if (_isSplitScreen) {
-                  return Column(
-                    children: [
-                      Expanded(
-                        child: defaultTargetPlatform == TargetPlatform.android
-                            ? AndroidView(
-                                key: ValueKey('top_$_primaryPath'),
-                                viewType: 'com.creatorcamera/video_player',
-                                creationParams: <String, Object?>{
-                                  'path': _primaryPath,
-                                  'muted':
-                                      _overlay.audioSource ==
-                                      AudioSourceMix.secondaryOnly,
-                                  'looping': true,
-                                  'autoPlay': true,
-                                },
-                                creationParamsCodec:
-                                    const StandardMessageCodec(),
-                                onPlatformViewCreated: _onPrimaryCreated,
-                              )
-                            : const ColoredBox(color: Colors.white12),
-                      ),
-                      const ColoredBox(
-                        color: Colors.white,
-                        child: SizedBox(height: 2, width: double.infinity),
-                      ),
-                      Expanded(
-                        child: defaultTargetPlatform == TargetPlatform.android
-                            ? AndroidView(
-                                key: ValueKey('bot_$_secondaryPath'),
-                                viewType: 'com.creatorcamera/video_player',
-                                creationParams: <String, Object?>{
-                                  'path': _secondaryPath,
-                                  'muted':
-                                      _overlay.audioSource ==
-                                      AudioSourceMix.primaryOnly,
-                                  'looping': true,
-                                  'autoPlay': true,
-                                },
-                                creationParamsCodec:
-                                    const StandardMessageCodec(),
-                                onPlatformViewCreated: _onSecondaryCreated,
-                              )
-                            : const ColoredBox(color: Colors.white12),
-                      ),
-                    ],
-                  );
-                }
-
                 final canvasW = constraints.maxWidth;
                 final canvasH = constraints.maxHeight;
                 final pipW = canvasW * _overlay.scale;
-                final pipH = isCircle ? pipW : pipW * (4 / 3);
+                final pipH = isCircle ? pipW : pipW * (16 / 9);
                 final left = (_overlay.normalizedX * canvasW).clamp(
                   0.0,
-                  canvasW - pipW,
+                  (canvasW - pipW).clamp(0.0, canvasW),
                 );
                 final top = (_overlay.normalizedY * canvasH).clamp(
                   0.0,
-                  canvasH - pipH,
+                  (canvasH - pipH).clamp(0.0, canvasH),
                 );
 
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (defaultTargetPlatform == TargetPlatform.android)
-                      AndroidView(
-                        key: ValueKey('bg_$_primaryPath'),
-                        viewType: 'com.creatorcamera/video_player',
-                        creationParams: <String, Object?>{
-                          'path': _primaryPath,
-                          'muted':
-                              _overlay.audioSource ==
-                              AudioSourceMix.secondaryOnly,
-                          'looping': true,
-                          'autoPlay': true,
-                        },
-                        creationParamsCodec: const StandardMessageCodec(),
-                        onPlatformViewCreated: _onPrimaryCreated,
-                      )
-                    else
-                      const Center(
-                        child: Text(
-                          'Primary video preview requires Android.',
-                          style: TextStyle(color: Colors.white54),
-                        ),
+                    ColorFiltered(
+                      colorFilter: ColorFilter.matrix(
+                        buildVideoColorMatrix(_adjustments),
                       ),
-                    Positioned(
-                      left: left,
-                      top: top,
-                      width: pipW,
-                      height: pipH,
-                      child: GestureDetector(
-                        onPanUpdate: (details) {
-                          final nx = ((left + details.delta.dx) / canvasW)
-                              .clamp(0.0, 1.0 - _overlay.scale);
-                          final ny = ((top + details.delta.dy) / canvasH).clamp(
-                            0.0,
-                            (canvasH - pipH) / canvasH,
-                          );
-                          setState(() {
-                            _overlay = _overlay.copyWith(
-                              normalizedX: nx,
-                              normalizedY: ny,
-                            );
-                          });
-                        },
-                        onPanEnd: (_) => unawaited(_persistProject()),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            shape: isCircle
-                                ? BoxShape.circle
-                                : BoxShape.rectangle,
-                            borderRadius: isCircle
-                                ? null
-                                : BorderRadius.circular(14),
-                            border: Border.all(color: Colors.amber, width: 2),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: defaultTargetPlatform == TargetPlatform.android
-                              ? AndroidView(
-                                  key: ValueKey('fg_$_secondaryPath'),
+                      child: _isSplitScreen
+                          ? Column(
+                              children: [
+                                Expanded(
+                                  child: AndroidView(
+                                    key: ValueKey('top_$_primaryPath'),
+                                    viewType: 'com.creatorcamera/video_player',
+                                    creationParams: {
+                                      'path': _primaryPath,
+                                      'muted': _audioSettings.primaryVolume <= 0.01,
+                                      'looping': true,
+                                      'autoPlay': true,
+                                    },
+                                    creationParamsCodec:
+                                        const StandardMessageCodec(),
+                                    onPlatformViewCreated: _onPrimaryCreated,
+                                  ),
+                                ),
+                                Container(height: 2, color: Colors.black),
+                                Expanded(
+                                  child: AndroidView(
+                                    key: ValueKey('bot_$_secondaryPath'),
+                                    viewType: 'com.creatorcamera/video_player',
+                                    creationParams: {
+                                      'path': _secondaryPath,
+                                      'muted':
+                                          _audioSettings.secondaryVolume <= 0.01,
+                                      'looping': true,
+                                      'autoPlay': true,
+                                    },
+                                    creationParamsCodec:
+                                        const StandardMessageCodec(),
+                                    onPlatformViewCreated: _onSecondaryCreated,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                AndroidView(
+                                  key: ValueKey('bg_$_primaryPath'),
                                   viewType: 'com.creatorcamera/video_player',
-                                  creationParams: <String, Object?>{
-                                    'path': _secondaryPath,
+                                  creationParams: {
+                                    'path': _primaryPath,
                                     'muted':
-                                        _overlay.audioSource ==
-                                        AudioSourceMix.primaryOnly,
+                                        _audioSettings.primaryVolume <= 0.01,
                                     'looping': true,
                                     'autoPlay': true,
                                   },
                                   creationParamsCodec:
                                       const StandardMessageCodec(),
-                                  onPlatformViewCreated: _onSecondaryCreated,
-                                )
-                              : const ColoredBox(color: Colors.white12),
+                                  onPlatformViewCreated: _onPrimaryCreated,
+                                ),
+                                Positioned(
+                                  left: left,
+                                  top: top,
+                                  width: pipW,
+                                  height: pipH,
+                                  child: GestureDetector(
+                                    onPanUpdate: (details) {
+                                      final nextX =
+                                          ((left + details.delta.dx) / canvasW)
+                                              .clamp(0.0, 1.0 - _overlay.scale);
+                                      final nextY =
+                                          ((top + details.delta.dy) / canvasH)
+                                              .clamp(0.0, 0.85);
+                                      setState(() {
+                                        _overlay = _overlay.copyWith(
+                                          normalizedX: nextX,
+                                          normalizedY: nextY,
+                                        );
+                                      });
+                                    },
+                                    onPanEnd: (_) => _commitHistorySnapshot(),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        shape: isCircle
+                                            ? BoxShape.circle
+                                            : BoxShape.rectangle,
+                                        borderRadius: isCircle
+                                            ? null
+                                            : BorderRadius.circular(14),
+                                        border: Border.all(
+                                          color: Colors.amber,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: AndroidView(
+                                        key: ValueKey('fg_$_secondaryPath'),
+                                        viewType:
+                                            'com.creatorcamera/video_player',
+                                        creationParams: {
+                                          'path': _secondaryPath,
+                                          'muted':
+                                              _audioSettings.secondaryVolume <=
+                                              0.01,
+                                          'looping': true,
+                                          'autoPlay': true,
+                                        },
+                                        creationParamsCodec:
+                                            const StandardMessageCodec(),
+                                        onPlatformViewCreated:
+                                            _onSecondaryCreated,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                    // Interactive Draggable Text Overlays
+                    for (var i = 0; i < _textOverlays.length; i++)
+                      _DraggableTextPreview(
+                        item: _textOverlays[i],
+                        canvasWidth: canvasW,
+                        canvasHeight: canvasH,
+                        onMove: (nx, ny) {
+                          setState(() {
+                            _textOverlays[i] = _textOverlays[i].copyWith(
+                              normalizedX: nx,
+                              normalizedY: ny,
+                            );
+                          });
+                        },
+                        onMoveEnd: _commitHistorySnapshot,
+                        onTap: () => unawaited(
+                          _openTextDialog(editing: _textOverlays[i]),
                         ),
                       ),
-                    ),
                   ],
                 );
               },
             ),
           ),
-          _buildControls(),
+          _buildBottomDock(),
         ],
       ),
     );
   }
 
-  Widget _buildControls() {
-    final maxCornerX = (1.0 - _overlay.scale).clamp(0.0, 0.95);
+  Widget _buildBottomDock() {
+    final trimStart = _primaryTrimStartMs.clamp(0, _primaryDurationMs);
+    final trimEnd = _primaryTrimEndMs > trimStart
+        ? _primaryTrimEndMs.clamp(trimStart + 1, _primaryDurationMs)
+        : _primaryDurationMs;
+
     return Container(
-      color: const Color(0xFF141418),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      color: const Color(0xFF141414),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
       child: SafeArea(
         top: false,
         child: Column(
@@ -464,29 +829,34 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           children: [
             Row(
               children: [
-                IconButton(
+                IconButton.filled(
                   onPressed: _togglePlayPause,
-                  icon: Icon(
-                    _isPlaying ? Icons.pause_circle : Icons.play_circle,
-                    color: Colors.white,
-                    size: 30,
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                    visualDensity: VisualDensity.compact,
                   ),
+                  icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow),
                 ),
+                const SizedBox(width: 8),
                 Text(
-                  _formatMs(_positionMs),
+                  formatCompactMs(_positionMs),
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
                 Expanded(
                   child: Slider(
-                    value: _durationMs > 0
-                        ? _positionMs.clamp(0, _durationMs).toDouble()
-                        : 0,
-                    max: _durationMs > 0 ? _durationMs.toDouble() : 1,
-                    onChanged: _durationMs > 0 ? _seekTo : null,
+                    value: _positionMs.toDouble().clamp(
+                      0,
+                      _primaryDurationMs.toDouble().clamp(1, 3600000),
+                    ),
+                    min: 0,
+                    max: _primaryDurationMs.toDouble().clamp(1, 3600000),
+                    activeColor: Colors.amber,
+                    onChanged: (v) => unawaited(_seekTo(v.round())),
                   ),
                 ),
                 Text(
-                  _formatMs(_durationMs),
+                  formatCompactMs(trimEnd),
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ],
@@ -494,132 +864,301 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SegmentedButton<bool>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: false,
-                        label: Text('PiP'),
-                        icon: Icon(Icons.picture_in_picture_alt, size: 15),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        label: Text('Split'),
-                        icon: Icon(Icons.splitscreen, size: 15),
-                      ),
-                    ],
-                    selected: {_isSplitScreen},
-                    onSelectionChanged: (set) {
-                      setState(() => _isSplitScreen = set.first);
-                      _schedulePersist();
-                    },
+                  _TabChip(
+                    icon: Icons.picture_in_picture_alt,
+                    label: 'Layout',
+                    selected: _activeTab == _EditorToolTab.layout,
+                    onTap: () => setState(() => _activeTab = _EditorToolTab.layout),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    tooltip: 'Swap clips',
-                    icon: const Icon(Icons.swap_vert, color: Colors.amber),
-                    onPressed: _swapClips,
+                  _TabChip(
+                    icon: Icons.content_cut,
+                    label: 'Trim',
+                    selected: _activeTab == _EditorToolTab.trim,
+                    onTap: () => setState(() => _activeTab = _EditorToolTab.trim),
                   ),
-                  if (!_isSplitScreen) ...[
-                    const SizedBox(width: 6),
-                    SegmentedButton<OverlayShape>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
-                          value: OverlayShape.rectangle,
-                          icon: Icon(Icons.crop_portrait, size: 16),
-                        ),
-                        ButtonSegment(
-                          value: OverlayShape.circle,
-                          icon: Icon(Icons.circle_outlined, size: 16),
-                        ),
-                      ],
-                      selected: {_overlay.shape},
-                      onSelectionChanged: (set) =>
-                          _updateOverlay(_overlay.copyWith(shape: set.first)),
+                  _TabChip(
+                    icon: Icons.title,
+                    label: 'Text',
+                    selected: _activeTab == _EditorToolTab.text,
+                    onTap: () => setState(() => _activeTab = _EditorToolTab.text),
+                  ),
+                  _TabChip(
+                    icon: Icons.tune,
+                    label: 'Color',
+                    selected: _activeTab == _EditorToolTab.color,
+                    onTap: () => setState(() => _activeTab = _EditorToolTab.color),
+                  ),
+                  _TabChip(
+                    icon: Icons.graphic_eq,
+                    label: 'Audio',
+                    selected: _activeTab == _EditorToolTab.audio,
+                    onTap: () => setState(() => _activeTab = _EditorToolTab.audio),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            switch (_activeTab) {
+              _EditorToolTab.layout => _buildLayoutPanel(),
+              _EditorToolTab.trim => ProTrimPanel(
+                  primaryDurationMs: _primaryDurationMs,
+                  primaryStartMs: _primaryTrimStartMs,
+                  primaryEndMs: _primaryTrimEndMs,
+                  secondaryDurationMs: _secondaryDurationMs,
+                  secondaryStartMs: _secondaryTrimStartMs,
+                  secondaryEndMs: _secondaryTrimEndMs,
+                  onPrimaryChanged: (s, e) {
+                    setState(() {
+                      _primaryTrimStartMs = s;
+                      _primaryTrimEndMs = e;
+                    });
+                    _schedulePersist();
+                  },
+                  onSecondaryChanged: (s, e) {
+                    setState(() {
+                      _secondaryTrimStartMs = s;
+                      _secondaryTrimEndMs = e;
+                    });
+                    _schedulePersist();
+                  },
+                  onReset: () {
+                    setState(() {
+                      _primaryTrimStartMs = 0;
+                      _primaryTrimEndMs = _primaryDurationMs;
+                      _secondaryTrimStartMs = 0;
+                      _secondaryTrimEndMs = _secondaryDurationMs;
+                    });
+                    _commitHistorySnapshot();
+                  },
+                ),
+              _EditorToolTab.text => ProTextPanel(
+                  overlays: _textOverlays,
+                  onAdd: () => unawaited(_openTextDialog()),
+                  onEdit: (item) => unawaited(_openTextDialog(editing: item)),
+                  onDelete: (id) {
+                    setState(() => _textOverlays.removeWhere((e) => e.id == id));
+                    _commitHistorySnapshot();
+                  },
+                ),
+              _EditorToolTab.color => ProColorPanel(
+                  adjustments: _adjustments,
+                  onChanged: (next) {
+                    setState(() => _adjustments = next);
+                    _schedulePersist();
+                  },
+                  onReset: () {
+                    setState(() => _adjustments = const VideoAdjustments());
+                    _commitHistorySnapshot();
+                  },
+                ),
+              _EditorToolTab.audio => ProAudioPanel(
+                  settings: _audioSettings,
+                  onChanged: (next) {
+                    setState(() => _audioSettings = next);
+                    unawaited(_syncPreviewAudio());
+                    _schedulePersist();
+                  },
+                  onPickMusic: () => unawaited(_pickMusic()),
+                  onClearMusic: () {
+                    setState(
+                      () => _audioSettings = _audioSettings.copyWith(clearMusic: true),
+                    );
+                    _commitHistorySnapshot();
+                  },
+                ),
+            },
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLayoutPanel() {
+    final maxCornerX = (1.0 - _overlay.scale).clamp(0.0, 0.95);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('PiP'),
+                    icon: Icon(Icons.picture_in_picture, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Split'),
+                    icon: Icon(Icons.splitscreen, size: 16),
+                  ),
+                ],
+                selected: {_isSplitScreen},
+                onSelectionChanged: (set) {
+                  setState(() => _isSplitScreen = set.first);
+                  _commitHistorySnapshot();
+                },
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Swap top/overlay clip',
+                onPressed: _swapClips,
+                icon: const Icon(Icons.swap_vert, size: 20),
+              ),
+              if (!_isSplitScreen) ...[
+                const SizedBox(width: 8),
+                SegmentedButton<OverlayShape>(
+                  segments: const [
+                    ButtonSegment(
+                      value: OverlayShape.rectangle,
+                      icon: Icon(Icons.crop_portrait, size: 16),
+                    ),
+                    ButtonSegment(
+                      value: OverlayShape.circle,
+                      icon: Icon(Icons.circle_outlined, size: 16),
                     ),
                   ],
-                ],
+                  selected: {_overlay.shape},
+                  onSelectionChanged: (set) =>
+                      _updateOverlay(_overlay.copyWith(shape: set.first)),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!_isSplitScreen) ...[
+          Row(
+            children: [
+              const Text(
+                'Size',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
               ),
-            ),
-            if (!_isSplitScreen)
-              Row(
-                children: [
-                  const Text(
-                    'Size',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
+              Expanded(
+                child: Slider(
+                  value: _overlay.scale.clamp(0.18, 0.55),
+                  min: 0.18,
+                  max: 0.55,
+                  activeColor: Colors.amber,
+                  onChanged: (value) => _updateOverlay(
+                    _overlay.copyWith(scale: value),
+                    commit: false,
                   ),
-                  Expanded(
-                    child: Slider(
-                      value: _overlay.scale.clamp(0.18, 0.55),
-                      min: 0.18,
-                      max: 0.55,
-                      onChanged: (value) =>
-                          _updateOverlay(_overlay.copyWith(scale: value)),
-                    ),
-                  ),
-                ],
+                  onChangeEnd: (_) => _commitHistorySnapshot(),
+                ),
               ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ActionChip(
-                    label: const Text('TL'),
-                    onPressed: () => _setCorner(0.03, 0.03),
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('TR'),
-                    onPressed: () => _setCorner(maxCornerX - 0.03, 0.03),
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('BL'),
-                    onPressed: () => _setCorner(0.03, 0.60),
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('BR'),
-                    onPressed: () => _setCorner(maxCornerX - 0.03, 0.60),
-                  ),
-                  const SizedBox(width: 12),
-                  ChoiceChip(
-                    label: const Text('Both'),
-                    selected: _overlay.audioSource == AudioSourceMix.both,
-                    onSelected: (_) => _updateOverlay(
-                      _overlay.copyWith(audioSource: AudioSourceMix.both),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('Rear'),
-                    selected:
-                        _overlay.audioSource == AudioSourceMix.primaryOnly,
-                    onSelected: (_) => _updateOverlay(
+              for (final corner in [
+                ('TL', 0.04, 0.04),
+                ('TR', maxCornerX, 0.04),
+                ('BL', 0.04, 0.65),
+                ('BR', maxCornerX, 0.65),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: ActionChip(
+                    label: Text(corner.$1, style: const TextStyle(fontSize: 11)),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    onPressed: () => _updateOverlay(
                       _overlay.copyWith(
-                        audioSource: AudioSourceMix.primaryOnly,
+                        normalizedX: corner.$2,
+                        normalizedY: corner.$3,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('Front'),
-                    selected:
-                        _overlay.audioSource == AudioSourceMix.secondaryOnly,
-                    onSelected: (_) => _updateOverlay(
-                      _overlay.copyWith(
-                        audioSource: AudioSourceMix.secondaryOnly,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TabChip extends StatelessWidget {
+  const _TabChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: ChoiceChip(
+        avatar: Icon(
+          icon,
+          size: 16,
+          color: selected ? Colors.black : Colors.white70,
+        ),
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onTap(),
+      ),
+    );
+  }
+}
+
+class _DraggableTextPreview extends StatelessWidget {
+  const _DraggableTextPreview({
+    required this.item,
+    required this.canvasWidth,
+    required this.canvasHeight,
+    required this.onMove,
+    required this.onMoveEnd,
+    required this.onTap,
+  });
+
+  final TextOverlayItem item;
+  final double canvasWidth;
+  final double canvasHeight;
+  final void Function(double nx, double ny) onMove;
+  final VoidCallback onMoveEnd;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final x = (item.normalizedX * canvasWidth).clamp(16.0, canvasWidth - 16.0);
+    final y = (item.normalizedY * canvasHeight).clamp(16.0, canvasHeight - 16.0);
+
+    return Positioned(
+      left: x,
+      top: y,
+      child: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: GestureDetector(
+          onTap: onTap,
+          onPanUpdate: (d) {
+            final nx = ((x + d.delta.dx) / canvasWidth).clamp(0.08, 0.92);
+            final ny = ((y + d.delta.dy) / canvasHeight).clamp(0.08, 0.92);
+            onMove(nx, ny);
+          },
+          onPanEnd: (_) => onMoveEnd(),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Color(item.backgroundColorValue),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
+            ),
+            child: Text(
+              item.text,
+              style: TextStyle(
+                color: Color(item.colorValue),
+                fontSize: item.fontSize,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

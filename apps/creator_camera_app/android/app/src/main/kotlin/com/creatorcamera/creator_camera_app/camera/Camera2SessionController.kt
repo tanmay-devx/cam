@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
@@ -83,6 +84,25 @@ class Camera2SessionController(private val context: Context) {
 
     private var maxAfRegions: Int = 0
     private var maxAeRegions: Int = 0
+
+    // Milestone E manual controls & lens capabilities.
+    private var supportsManualFocus: Boolean = false
+    private var minFocusDistance: Float = 0.0f
+    private var manualFocusDiopters: Float? = null
+
+    private var availableAwbModes: List<String> = listOf("auto")
+    private var currentAwbMode: String = "auto"
+
+    private var supportsManualSensor: Boolean = false
+    private var minIso: Int = 100
+    private var maxIso: Int = 1600
+    private var minExposureTimeNs: Long = 100_000L
+    private var maxExposureTimeNs: Long = 33_000_000L
+    private var manualIso: Int? = null
+    private var manualExposureTimeNs: Long? = null
+
+    private var supportsVideoStabilization: Boolean = false
+    private var videoStabilizationEnabled: Boolean = false
 
     private var isRecording: Boolean = false
     private var recordingStartRealtimeMs: Long = 0L
@@ -294,6 +314,113 @@ class Camera2SessionController(private val context: Context) {
         if (!isRecording) return 0
         return try {
             mediaRecorder?.maxAmplitude ?: 0
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun getAvailableLenses(): List<WireLensInfo> {
+        val lenses = mutableListOf<WireLensInfo>()
+        try {
+            var backIndex = 0
+            for (id in cameraManager.cameraIdList) {
+                val chars = cameraManager.getCameraCharacteristics(id)
+                val facingInt = chars.get(CameraCharacteristics.LENS_FACING)
+                val facing = when (facingInt) {
+                    CameraCharacteristics.LENS_FACING_FRONT -> WireCameraLensFacing.FRONT
+                    CameraCharacteristics.LENS_FACING_BACK -> WireCameraLensFacing.BACK
+                    CameraCharacteristics.LENS_FACING_EXTERNAL -> WireCameraLensFacing.EXTERNAL
+                    else -> WireCameraLensFacing.UNKNOWN
+                }
+                val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                val focalMm = focalLengths?.firstOrNull()?.toDouble() ?: 0.0
+                val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+                    ?: intArrayOf()
+                val isPhysical = !caps.contains(
+                    CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA,
+                )
+                val label = when (facing) {
+                    WireCameraLensFacing.FRONT -> "Front"
+                    WireCameraLensFacing.EXTERNAL -> "External"
+                    WireCameraLensFacing.BACK -> {
+                        val base = when {
+                            focalMm in 0.1..2.4 -> "0.6x Wide"
+                            focalMm >= 6.0 -> "2x Tele"
+                            else -> "1x Main"
+                        }
+                        if (backIndex == 0) base else "$base ($id)"
+                    }
+                    else -> "Lens $id"
+                }
+                if (facing == WireCameraLensFacing.BACK) {
+                    backIndex += 1
+                }
+                lenses.add(
+                    WireLensInfo(
+                        cameraId = id,
+                        lensFacing = facing,
+                        focalLengthMm = focalMm,
+                        label = label,
+                        isPhysical = isPhysical,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            Log.w("Camera2Session", "Failed to enumerate camera lenses", e)
+        }
+        return lenses
+    }
+
+    fun getManualControlCapabilities(): WireManualControlCapabilities {
+        return WireManualControlCapabilities(
+            supportsManualFocus = supportsManualFocus,
+            minFocusDistance = minFocusDistance.toDouble(),
+            availableWhiteBalanceModes = availableAwbModes,
+            supportsManualSensor = supportsManualSensor,
+            minIso = minIso.toLong(),
+            maxIso = maxIso.toLong(),
+            minExposureTimeNs = minExposureTimeNs,
+            maxExposureTimeNs = maxExposureTimeNs,
+            supportsVideoStabilization = supportsVideoStabilization,
+        )
+    }
+
+    fun setFocusDistance(diopters: Double?) {
+        manualFocusDiopters = if (diopters == null || !supportsManualFocus) {
+            null
+        } else {
+            diopters.toFloat().coerceIn(0f, minFocusDistance)
+        }
+        reapplyRepeatingRequest()
+    }
+
+    fun setWhiteBalanceMode(mode: String) {
+        currentAwbMode = if (mode in availableAwbModes) mode else "auto"
+        reapplyRepeatingRequest()
+    }
+
+    fun setManualExposure(iso: Int?, exposureTimeNs: Long?) {
+        if (!supportsManualSensor || (iso == null && exposureTimeNs == null)) {
+            manualIso = null
+            manualExposureTimeNs = null
+        } else {
+            manualIso = (iso ?: minIso.coerceAtLeast(100)).coerceIn(minIso, maxIso)
+            manualExposureTimeNs = (exposureTimeNs ?: 16_666_667L)
+                .coerceIn(minExposureTimeNs, maxExposureTimeNs)
+        }
+        reapplyRepeatingRequest()
+    }
+
+    fun setVideoStabilizationEnabled(enabled: Boolean) {
+        videoStabilizationEnabled = enabled && supportsVideoStabilization
+        reapplyRepeatingRequest()
+    }
+
+    fun getThermalStatus(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0
+        return try {
+            val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.currentThermalStatus ?: 0
         } catch (_: Exception) {
             0
         }
@@ -799,6 +926,52 @@ class Camera2SessionController(private val context: Context) {
                 .coerceAtLeast(1.0f)
         }
         currentZoom = currentZoom.coerceIn(minZoom, maxZoom)
+
+        // Milestone E manual AF, AWB, ISO/shutter, and video stabilization discovery.
+        minFocusDistance = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+        val afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
+        supportsManualFocus =
+            minFocusDistance > 0f && afModes.contains(CameraCharacteristics.CONTROL_AF_MODE_OFF)
+        manualFocusDiopters = null
+
+        val awbInts = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
+        val mappedAwb = mutableListOf<String>()
+        if (awbInts.contains(CameraCharacteristics.CONTROL_AWB_MODE_AUTO)) mappedAwb.add("auto")
+        if (awbInts.contains(CameraCharacteristics.CONTROL_AWB_MODE_DAYLIGHT)) mappedAwb.add("daylight")
+        if (awbInts.contains(CameraCharacteristics.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT)) mappedAwb.add("cloudy")
+        if (awbInts.contains(CameraCharacteristics.CONTROL_AWB_MODE_FLUORESCENT)) mappedAwb.add("fluorescent")
+        if (awbInts.contains(CameraCharacteristics.CONTROL_AWB_MODE_INCANDESCENT)) mappedAwb.add("incandescent")
+        availableAwbModes = if (mappedAwb.isEmpty()) listOf("auto") else mappedAwb
+        if (currentAwbMode !in availableAwbModes) currentAwbMode = "auto"
+
+        val caps = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf()
+        val hasManualSensor =
+            caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)
+        val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val expTimeRange = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        if (hasManualSensor && isoRange != null && expTimeRange != null) {
+            supportsManualSensor = true
+            minIso = isoRange.lower
+            maxIso = isoRange.upper
+            minExposureTimeNs = expTimeRange.lower
+            maxExposureTimeNs = expTimeRange.upper
+        } else {
+            supportsManualSensor = false
+            minIso = 100
+            maxIso = 1600
+            minExposureTimeNs = 100_000L
+            maxExposureTimeNs = 33_000_000L
+        }
+        manualIso = null
+        manualExposureTimeNs = null
+
+        val stabModes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+            ?: intArrayOf()
+        supportsVideoStabilization =
+            stabModes.contains(CameraCharacteristics.CONTROL_VIDEO_STABILIZATION_MODE_ON)
+        if (!supportsVideoStabilization) {
+            videoStabilizationEnabled = false
+        }
     }
 
     private fun applyZoom(builder: CaptureRequest.Builder) {
@@ -824,6 +997,72 @@ class Camera2SessionController(private val context: Context) {
                 CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
                 currentExposureIndex.coerceIn(minExposureIndex, maxExposureIndex),
             )
+        }
+        applyManualControls(builder, isVideo = isRecording)
+    }
+
+    private fun applyManualControls(builder: CaptureRequest.Builder, isVideo: Boolean) {
+        val focusDiopters = manualFocusDiopters
+        if (supportsManualFocus && focusDiopters != null) {
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            builder.set(
+                CaptureRequest.LENS_FOCUS_DISTANCE,
+                focusDiopters.coerceIn(0f, minFocusDistance),
+            )
+        } else {
+            builder.set(
+                CaptureRequest.CONTROL_AF_MODE,
+                if (isVideo) {
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                } else {
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+                },
+            )
+        }
+
+        if (supportsManualSensor && (manualIso != null || manualExposureTimeNs != null)) {
+            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            val iso = (manualIso ?: minIso.coerceAtLeast(100)).coerceIn(minIso, maxIso)
+            val expNs = (manualExposureTimeNs ?: 16_666_667L)
+                .coerceIn(minExposureTimeNs, maxExposureTimeNs)
+            builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, expNs)
+        } else {
+            builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        }
+
+        val awbInt = when (currentAwbMode) {
+            "daylight" -> CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT
+            "cloudy" -> CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
+            "fluorescent" -> CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT
+            "incandescent" -> CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT
+            else -> CameraMetadata.CONTROL_AWB_MODE_AUTO
+        }
+        builder.set(CaptureRequest.CONTROL_AWB_MODE, awbInt)
+
+        if (supportsVideoStabilization) {
+            builder.set(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                if (videoStabilizationEnabled) {
+                    CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                } else {
+                    CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+                },
+            )
+        }
+    }
+
+    private fun reapplyRepeatingRequest() {
+        val session = captureSession ?: return
+        val builder = previewRequestBuilder ?: return
+        val handler = backgroundHandler ?: return
+        handler.post {
+            try {
+                applyExposure(builder)
+                session.setRepeatingRequest(builder.build(), null, handler)
+            } catch (e: Exception) {
+                Log.w("Camera2Session", "Failed to reapply camera controls", e)
+            }
         }
     }
 
