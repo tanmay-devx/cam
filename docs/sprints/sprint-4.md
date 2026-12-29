@@ -15,5 +15,14 @@
 4. **Projects Integration**
    - Reused existing [projects_screen.dart](file:///home/tanmay/Desktop/app/apps/creator_camera_app/lib/features/projects/projects_screen.dart) to reopen both `sequential` and `freezeOverlay` projects, with safe project-only deletion (`deleteProjectJson`) so shared media assets are never accidentally removed.
 
-## Verification Status
-- Code implemented; pending Pigeon regen, `dart format`, `flutter analyze`, unit/widget tests, debug APK build, and physical verification on **realme RMX3612 (Android 14 / API 34)**.
+## Verification Status (Phase A Stabilization — `realme RMX3612`, Android 14 / API 34)
+- **Physically verified (user confirmed on device):**
+  - Unified `CreatorTheme` dark palette across screens.
+  - Async `MediaStore` publishing without UI freezes.
+  - Teleprompter `−`/`+` WPM speed controls, `TAP` / `AUTO` modes, and WPM persistence.
+  - Teleprompter `L` / `C` / `R` eye-line preset moved to the front of the control bar (no horizontal scrolling required).
+  - Freeze-frame studio, `sessionGeneration` camera switch fix, and Media3 export.
+  - Circular PiP export (confirmed working on device; raw `/tmp/phase_a_circle.mp4` frame was not pulled for automated inspection).
+  - Existing sequential recording, editor, and `ProjectsScreen` persistence regression.
+- **Not yet tested on host:** iOS Swift/AVFoundation compilation (Fedora Linux host).
+- **Secrets & hygiene:** Clean tree; no API keys or secrets committed.

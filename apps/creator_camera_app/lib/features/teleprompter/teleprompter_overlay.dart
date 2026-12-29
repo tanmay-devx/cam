@@ -465,6 +465,33 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    GestureDetector(
+                      onTap: _cycleLensPosition,
+                      child: Tooltip(
+                        message: 'Lens eye-line (Left / Center / Right)',
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFB300)
+                                .withValues(alpha: 0.18),
+                            border: Border.all(color: const Color(0xFFFFB300)),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            lensBadge,
+                            style: const TextStyle(
+                              color: Color(0xFFFFB300),
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     _TinyIcon(
                       tooltip: 'Slower (-10 WPM)',
                       icon: Icons.remove_circle_outline,
@@ -531,28 +558,6 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                             : Colors.white,
                         onPressed: _togglePlay,
                       ),
-                    GestureDetector(
-                      onTap: _cycleLensPosition,
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white38),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          lensBadge,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ),
                     _TinyIcon(
                       tooltip: '3s countdown + record',
                       icon: Icons.timer_3,
