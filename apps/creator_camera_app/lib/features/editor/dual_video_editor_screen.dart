@@ -491,51 +491,58 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                 ),
               ],
             ),
-            Row(
-              children: [
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      label: Text('PiP'),
-                      icon: Icon(Icons.picture_in_picture_alt, size: 15),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      label: Text('Split'),
-                      icon: Icon(Icons.splitscreen, size: 15),
-                    ),
-                  ],
-                  selected: {_isSplitScreen},
-                  onSelectionChanged: (set) {
-                    setState(() => _isSplitScreen = set.first);
-                    _schedulePersist();
-                  },
-                ),
-                const SizedBox(width: 6),
-                IconButton(
-                  tooltip: 'Swap clips',
-                  icon: const Icon(Icons.swap_vert, color: Colors.amber),
-                  onPressed: _swapClips,
-                ),
-                const Spacer(),
-                if (!_isSplitScreen)
-                  SegmentedButton<OverlayShape>(
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
                     segments: const [
                       ButtonSegment(
-                        value: OverlayShape.rectangle,
-                        icon: Icon(Icons.crop_portrait, size: 16),
+                        value: false,
+                        label: Text('PiP'),
+                        icon: Icon(Icons.picture_in_picture_alt, size: 15),
                       ),
                       ButtonSegment(
-                        value: OverlayShape.circle,
-                        icon: Icon(Icons.circle_outlined, size: 16),
+                        value: true,
+                        label: Text('Split'),
+                        icon: Icon(Icons.splitscreen, size: 15),
                       ),
                     ],
-                    selected: {_overlay.shape},
-                    onSelectionChanged: (set) =>
-                        _updateOverlay(_overlay.copyWith(shape: set.first)),
+                    selected: {_isSplitScreen},
+                    onSelectionChanged: (set) {
+                      setState(() => _isSplitScreen = set.first);
+                      _schedulePersist();
+                    },
                   ),
-              ],
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Swap clips',
+                    icon: const Icon(Icons.swap_vert, color: Colors.amber),
+                    onPressed: _swapClips,
+                  ),
+                  if (!_isSplitScreen) ...[
+                    const SizedBox(width: 6),
+                    SegmentedButton<OverlayShape>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(
+                          value: OverlayShape.rectangle,
+                          icon: Icon(Icons.crop_portrait, size: 16),
+                        ),
+                        ButtonSegment(
+                          value: OverlayShape.circle,
+                          icon: Icon(Icons.circle_outlined, size: 16),
+                        ),
+                      ],
+                      selected: {_overlay.shape},
+                      onSelectionChanged: (set) =>
+                          _updateOverlay(_overlay.copyWith(shape: set.first)),
+                    ),
+                  ],
+                ],
+              ),
             ),
             if (!_isSplitScreen)
               Row(

@@ -87,38 +87,98 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   Future<void> _importTwoVideos() async {
-    try {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Select video 1 of 2 (Top / Background)')),
-        );
-      final first = await _client.pickVideoFile();
-      if (first == null || !mounted) return;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Select video 2 of 2 (Bottom / Overlay)')),
-        );
-      final second = await _client.pickVideoFile();
-      if (second == null || !mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => DualVideoEditorScreen(
-            primaryVideoPath: first,
-            secondaryVideoPath: second,
+    String? clip1;
+    String? clip2;
+
+    final ready = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: const Color(0xFF16161C),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Import 2 Videos (PiP / Split-Screen)',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 14),
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      clip1 != null ? Icons.check_circle : Icons.looks_one,
+                      color: clip1 != null ? Colors.green : Colors.amber,
+                    ),
+                    title: const Text('Clip 1 (Background / Top)'),
+                    subtitle: Text(
+                      clip1 == null
+                          ? 'Tap to choose MP4'
+                          : Uri.decodeFull(clip1!.split('/').last),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () async {
+                      final picked = await _client.pickVideoFile();
+                      if (picked != null) {
+                        setSheetState(() => clip1 = picked);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: ListTile(
+                    leading: Icon(
+                      clip2 != null ? Icons.check_circle : Icons.looks_two,
+                      color: clip2 != null ? Colors.green : Colors.amber,
+                    ),
+                    title: const Text('Clip 2 (Overlay / Bottom)'),
+                    subtitle: Text(
+                      clip2 == null
+                          ? 'Tap to choose MP4'
+                          : Uri.decodeFull(clip2!.split('/').last),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () async {
+                      final picked = await _client.pickVideoFile();
+                      if (picked != null) {
+                        setSheetState(() => clip2 = picked);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: (clip1 != null && clip2 != null)
+                      ? () => Navigator.of(sheetContext).pop(true)
+                      : null,
+                  icon: const Icon(Icons.movie_edit),
+                  label: const Text('Open Dual Video Editor'),
+                ),
+              ],
+            ),
           ),
         ),
-      );
-      _reload();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Import failed: $error')));
-    }
+      ),
+    );
+
+    if (ready != true || clip1 == null || clip2 == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DualVideoEditorScreen(
+          primaryVideoPath: clip1!,
+          secondaryVideoPath: clip2!,
+        ),
+      ),
+    );
+    _reload();
   }
 
   bool _mediaExists(String path) =>
@@ -134,16 +194,16 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         title: const Text('Saved Projects'),
         actions: [
           IconButton(
-            tooltip: 'Import 2 videos for Dual Clip Editor',
-            icon: const Icon(Icons.video_library),
-            onPressed: _importTwoVideos,
-          ),
-          IconButton(
             tooltip: 'Refresh projects',
             icon: const Icon(Icons.refresh),
             onPressed: _reload,
           ),
         ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _importTwoVideos,
+        icon: const Icon(Icons.video_library),
+        label: const Text('Import 2 Videos'),
       ),
       body: FutureBuilder<List<MediaProject>>(
         future: _projectsFuture,
@@ -170,7 +230,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           }
 
           return ListView.separated(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
             itemCount: projects.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
