@@ -61,7 +61,9 @@ class SettingsScreen extends ConsumerWidget {
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       ChoiceChip(
                         label: const Text('1080p'),
@@ -70,7 +72,6 @@ class SettingsScreen extends ConsumerWidget {
                             .read(cameraPreferencesProvider.notifier)
                             .state = prefs.copyWith(preferredHeight: 1080),
                       ),
-                      const SizedBox(width: 8),
                       ChoiceChip(
                         label: const Text('720p'),
                         selected: prefs.preferredHeight == 720,
@@ -78,7 +79,6 @@ class SettingsScreen extends ConsumerWidget {
                             .read(cameraPreferencesProvider.notifier)
                             .state = prefs.copyWith(preferredHeight: 720),
                       ),
-                      const Spacer(),
                       ChoiceChip(
                         label: const Text('30 FPS'),
                         selected: prefs.preferredFps == 30,
@@ -86,7 +86,6 @@ class SettingsScreen extends ConsumerWidget {
                             .read(cameraPreferencesProvider.notifier)
                             .state = prefs.copyWith(preferredFps: 30),
                       ),
-                      const SizedBox(width: 8),
                       ChoiceChip(
                         label: const Text('24 FPS'),
                         selected: prefs.preferredFps == 24,

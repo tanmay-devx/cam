@@ -14,7 +14,7 @@
 | **Phase A** | CreatorTheme, Teleprompter, Freeze-frame, Circular GL shader | Verified (`RMX3612`) | `dc1ec62` |
 | **Phase B1** | Zoom, tap-to-focus, exposure EV, 3×3 grid, volume shutter, voice-pause auto-cue | Verified (`RMX3612`) | `9ceca89` |
 | **Phase B2** | Dual Photo (`PIC`), External Clip Import + Split-Screen, Logical Camera Flipping | Verified (`RMX3612`) | `fc260a4` |
-| **Milestone C** | Riverpod + GoRouter 5-tab shell, Home, upgraded Projects, AI Studio shell, Settings | In Progress | — |
+| **Milestone C** | Riverpod + GoRouter 5-tab shell, Home, upgraded Projects, AI Studio shell, Settings | Implemented (Pending final commit) | — |
 | **Milestone D** | Pro Video Editor (trim, split, reorder, undo/redo, text overlays, audio mixing, filters, export quality) | Planned | — |
 | **Milestone E** | Camera Pro Controls (multi-lens, manual AF/WB/ISO/shutter, stabilization, true dual-cam where supported) | Planned | — |
 | **Milestone F** | Freeze-frame & Teleprompter finishing polish | Planned | — |
@@ -37,7 +37,7 @@
 | External MP4 Import (`ACTION_OPEN_DOCUMENT`) | Yes | No | Yes | No |
 | Logical Camera Flipping (Segmented + Media3 Concat) | Yes | No | Yes | No |
 | MediaStore Publishing (`Pictures/` & `Movies/CreatorCamera/`) | Yes | No | Yes | N/A |
-| 5-Tab Shell (`Riverpod` + `GoRouter`), Home, Upgraded Projects | In Progress | Pending | Pending | Pending |
+| 5-Tab Shell (`Riverpod` + `GoRouter`), Home, Upgraded Projects | Yes | Yes (`ProjectCatalog`, widget test) | Yes (`RMX3612`, overflow fix pending re-check) | No |
 | Pro Timeline Editor (Trim, Split, Text, Audio, Filters) | Planned | No | No | No |
 | True Concurrent Dual Camera | Missing (HW-gated) | No | No | No |
 | AI Studio & NestJS Cloud Backend | Planned | No | No | No |

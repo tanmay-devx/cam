@@ -100,4 +100,120 @@ void main() {
     expect(decoded.opacity, 0.8);
     expect(decoded.mirrored, isTrue);
   });
+
+  test('ProjectCatalog queries, duplicates, and identifies unreferenced media safely', () {
+    final t1 = DateTime.utc(2026, 12, 29, 10);
+    final t2 = DateTime.utc(2026, 12, 29, 12);
+    const exportCfg = ExportSettings(
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      videoBitrateBps: 8_000_000,
+    );
+
+    final seq = MediaProject(
+      id: 'seq-1',
+      title: 'Morning Walk',
+      createdAt: t1,
+      updatedAt: t1,
+      aspectRatio: ProjectAspectRatio.vertical9x16,
+      captureMode: CaptureMode.sequential,
+      exportSettings: exportCfg,
+      tracks: const [
+        MediaTrack(
+          id: 't1',
+          role: TrackRole.primaryVideo,
+          clips: [
+            MediaClip(
+              id: 'c1',
+              sourceUri: '/shared_rear.mp4',
+              cameraFacing: CameraFacing.back,
+              startMs: 0,
+              endMs: 4000,
+              timelineOffsetMs: 0,
+              durationMs: 4000,
+            ),
+            MediaClip(
+              id: 'c2',
+              sourceUri: '/unique_front.mp4',
+              cameraFacing: CameraFacing.front,
+              startMs: 0,
+              endMs: 3000,
+              timelineOffsetMs: 0,
+              durationMs: 3000,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final freeze = MediaProject(
+      id: 'frz-1',
+      title: 'Reaction Shot',
+      createdAt: t2,
+      updatedAt: t2,
+      aspectRatio: ProjectAspectRatio.vertical9x16,
+      captureMode: CaptureMode.freezeOverlay,
+      exportSettings: exportCfg,
+      tracks: const [
+        MediaTrack(
+          id: 't2',
+          role: TrackRole.freezeFrame,
+          clips: [
+            MediaClip(
+              id: 'c3',
+              sourceUri: '/shared_rear.mp4',
+              cameraFacing: CameraFacing.back,
+              startMs: 0,
+              endMs: 0,
+              timelineOffsetMs: 0,
+              durationMs: 0,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final dualPhoto = MediaProject(
+      id: 'dphoto-1',
+      title: 'Dual Photo',
+      createdAt: t2,
+      updatedAt: t2,
+      aspectRatio: ProjectAspectRatio.portrait4x5,
+      captureMode: CaptureMode.freezeOverlay,
+      exportSettings: exportCfg,
+    );
+
+    final all = [seq, freeze, dualPhoto];
+
+    expect(
+      ProjectCatalog.query(all, search: 'walk').map((p) => p.id),
+      ['seq-1'],
+    );
+    expect(
+      ProjectCatalog.query(all, filter: ProjectModeFilter.dualPhoto)
+          .map((p) => p.id),
+      ['dphoto-1'],
+    );
+    expect(
+      ProjectCatalog.query(all, filter: ProjectModeFilter.freezeFrame)
+          .map((p) => p.id),
+      ['frz-1'],
+    );
+    expect(
+      ProjectCatalog.query(all, sort: ProjectSortOrder.titleAsc).first.id,
+      'dphoto-1',
+    );
+
+    final copy = ProjectCatalog.duplicate(seq, newId: 'seq-copy', now: t2);
+    expect(copy.id, 'seq-copy');
+    expect(copy.title, 'Morning Walk (Copy)');
+    expect(copy.referencedSourceUris, seq.referencedSourceUris);
+
+    final orphans = ProjectCatalog.unreferencedMediaOnDelete(
+      deleted: seq,
+      remaining: all,
+    );
+    expect(orphans, {'/unique_front.mp4'});
+  });
 }
