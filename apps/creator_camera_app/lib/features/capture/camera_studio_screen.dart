@@ -4,9 +4,13 @@ import 'dart:io';
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:project_model/project_model.dart';
 
 import '../gallery/gallery_screen.dart';
 import '../settings/device_capabilities_screen.dart';
+import '../teleprompter/teleprompter_overlay.dart';
+import '../teleprompter/teleprompter_scripts_screen.dart';
+import 'freeze_frame_studio_screen.dart';
 import 'sequential_studio_screen.dart';
 
 enum _CaptureMode { photo, video }
@@ -29,7 +33,10 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
 
   DeviceCameraCapabilities? _capabilities;
   CameraDeviceInfo? _activeCamera;
-  CameraOutputSize _selectedSize = const CameraOutputSize(width: 1920, height: 1080);
+  CameraOutputSize _selectedSize = const CameraOutputSize(
+    width: 1920,
+    height: 1080,
+  );
   int _selectedFps = 30;
   _CaptureMode _mode = _CaptureMode.photo;
 
@@ -43,6 +50,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   String? _lastMediaPath;
   String? _errorMessage;
   Timer? _recordingTimer;
+  TeleprompterScript? _activeScript;
 
   @override
   void initState() {
@@ -300,7 +308,9 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
 
   void _startTimer() {
     _recordingTimer?.cancel();
-    _recordingTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+    _recordingTimer = Timer.periodic(const Duration(milliseconds: 500), (
+      _,
+    ) async {
       try {
         final status = await _client.getRecordingStatus();
         if (!mounted) return;
@@ -358,6 +368,17 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     unawaited(_restartPreview());
   }
 
+  Future<void> _openTeleprompter() async {
+    final selected = await Navigator.of(context).push<TeleprompterScript>(
+      MaterialPageRoute<TeleprompterScript>(
+        builder: (_) => const TeleprompterScriptsScreen(),
+      ),
+    );
+    if (selected != null && mounted) {
+      setState(() => _activeScript = selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -371,6 +392,18 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
             const AndroidView(viewType: _previewViewType)
           else
             _buildFallbackSurface(),
+          if (_activeScript != null)
+            TeleprompterOverlay(
+              script: _activeScript!,
+              onClose: () => setState(() => _activeScript = null),
+              onEditScripts: () => unawaited(_openTeleprompter()),
+              onCountdownComplete: () {
+                if (!_isRecording) {
+                  setState(() => _mode = _CaptureMode.video);
+                  unawaited(_startRecording());
+                }
+              },
+            ),
           SafeArea(
             child: Column(
               children: [
@@ -428,78 +461,128 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   Widget _buildTopBar() {
     final resLabel = '${_selectedSize.height}p';
     final flashSupported = _activeCamera?.hasFlash ?? false;
+    const compactBtnStyle = ButtonStyle(
+      padding: WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      ),
+      minimumSize: WidgetStatePropertyAll(Size.zero),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(24),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Toggle flash',
-            icon: Icon(
-              _flashEnabled ? Icons.flash_on : Icons.flash_off,
-              color: flashSupported
-                  ? (_flashEnabled ? Colors.amber : Colors.white)
-                  : Colors.white30,
-            ),
-            onPressed: _toggleFlash,
-          ),
-          TextButton(
-            onPressed: _cycleResolution,
-            child: Text(
-              resLabel,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'Toggle flash',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                _flashEnabled ? Icons.flash_on : Icons.flash_off,
+                size: 20,
+                color: flashSupported
+                    ? (_flashEnabled ? Colors.amber : Colors.white)
+                    : Colors.white30,
               ),
+              onPressed: _toggleFlash,
             ),
-          ),
-          TextButton(
-            onPressed: _cycleFps,
-            child: Text(
-              '${_selectedFps}fps',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: () async {
-              await _client.stopPreview();
-              if (!mounted) return;
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const SequentialStudioScreen(),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: _cycleResolution,
+              child: Text(
+                resLabel,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-              );
-              if (mounted) await _restartPreview();
-            },
-            child: const Text(
-              'SEQ',
-              style: TextStyle(
-                color: Colors.amber,
-                fontWeight: FontWeight.bold,
               ),
             ),
-          ),
-          const Spacer(),
-          IconButton(
-            tooltip: 'Device Capabilities',
-            icon: const Icon(Icons.tune, color: Colors.white),
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DeviceCapabilitiesScreen(),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: _cycleFps,
+              child: Text(
+                '${_selectedFps}fps',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            ),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: () async {
+                await _client.stopPreview();
+                if (!mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SequentialStudioScreen(),
+                  ),
+                );
+                if (mounted) await _restartPreview();
+              },
+              child: const Text(
+                'SEQ',
+                style: TextStyle(
+                  color: Colors.amber,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: () async {
+                await _client.stopPreview();
+                if (!mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const FreezeFrameStudioScreen(),
+                  ),
+                );
+                if (mounted) await _restartPreview();
+              },
+              child: const Text(
+                'FRZ',
+                style: TextStyle(
+                  color: Colors.lightBlueAccent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Teleprompter',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.subtitles,
+                size: 20,
+                color: _activeScript != null ? Colors.amber : Colors.white,
+              ),
+              onPressed: _openTeleprompter,
+            ),
+            IconButton(
+              tooltip: 'Device Capabilities',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.tune, size: 20, color: Colors.white),
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DeviceCapabilitiesScreen(),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -513,10 +596,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.85),
-          ],
+          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.85)],
         ),
       ),
       child: Column(
@@ -668,7 +748,8 @@ class _GalleryShortcut extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showPhoto = lastPath != null && lastPath!.toLowerCase().endsWith('.jpg');
+    final showPhoto =
+        lastPath != null && lastPath!.toLowerCase().endsWith('.jpg');
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -692,7 +773,10 @@ class _GalleryShortcut extends StatelessWidget {
                 right: 2,
                 top: 2,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black87,
                     borderRadius: BorderRadius.circular(10),

@@ -230,13 +230,27 @@ class _SequentialStudioScreenState extends State<SequentialStudioScreen>
                         onPressed: () => Navigator.of(context).pop(),
                       ),
                       const SizedBox(width: 8),
-                      Chip(
-                        backgroundColor: Colors.black87,
-                        label: Text(
-                          isRear
-                              ? 'Step 1/2: Record Rear Clip'
-                              : 'Step 2/2: Record Front Clip',
-                          style: const TextStyle(color: Colors.amber),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black87,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: Colors.amber.withValues(alpha: 0.5)),
+                          ),
+                          child: Text(
+                            isRear ? '1/2 Rear Clip' : '2/2 Front Clip',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.amber,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
                       ),
                     ],

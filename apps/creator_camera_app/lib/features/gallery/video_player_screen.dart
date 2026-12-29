@@ -50,7 +50,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       final channel = _playerChannel;
       if (channel == null || !mounted) return;
       try {
-        final state = await channel.invokeMapMethod<String, Object?>('getState');
+        final state = await channel.invokeMapMethod<String, Object?>(
+          'getState',
+        );
         if (state == null || !mounted) return;
         setState(() {
           _positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
@@ -197,8 +199,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                               child: Slider(
                                 value: _durationMs > 0
                                     ? _positionMs
-                                        .clamp(0, _durationMs)
-                                        .toDouble()
+                                          .clamp(0, _durationMs)
+                                          .toDouble()
                                     : 0,
                                 max: _durationMs > 0
                                     ? _durationMs.toDouble()

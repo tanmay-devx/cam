@@ -67,9 +67,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             icon: const Icon(Icons.folder_open),
             onPressed: () {
               Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ProjectsScreen(),
-                ),
+                MaterialPageRoute<void>(builder: (_) => const ProjectsScreen()),
               );
             },
           ),

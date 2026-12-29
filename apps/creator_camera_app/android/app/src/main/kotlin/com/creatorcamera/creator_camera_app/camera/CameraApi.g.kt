@@ -915,6 +915,75 @@ data class WireExportStatus (
     return "WireExportStatus(isExporting=$isExporting, progress=$progress, outputPath=$outputPath, error=$error)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireFreezeFrameExportRequest (
+  val backgroundPhotoPath: String,
+  val reactionVideoPath: String,
+  val normalizedX: Double,
+  val normalizedY: Double,
+  val scale: Double,
+  val isCircle: Boolean,
+  val muteReactionAudio: Boolean,
+  val outputWidth: Long,
+  val outputHeight: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireFreezeFrameExportRequest {
+      val backgroundPhotoPath = pigeonVar_list[0] as String
+      val reactionVideoPath = pigeonVar_list[1] as String
+      val normalizedX = pigeonVar_list[2] as Double
+      val normalizedY = pigeonVar_list[3] as Double
+      val scale = pigeonVar_list[4] as Double
+      val isCircle = pigeonVar_list[5] as Boolean
+      val muteReactionAudio = pigeonVar_list[6] as Boolean
+      val outputWidth = pigeonVar_list[7] as Long
+      val outputHeight = pigeonVar_list[8] as Long
+      return WireFreezeFrameExportRequest(backgroundPhotoPath, reactionVideoPath, normalizedX, normalizedY, scale, isCircle, muteReactionAudio, outputWidth, outputHeight)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      backgroundPhotoPath,
+      reactionVideoPath,
+      normalizedX,
+      normalizedY,
+      scale,
+      isCircle,
+      muteReactionAudio,
+      outputWidth,
+      outputHeight,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireFreezeFrameExportRequest
+    return CameraApiPigeonUtils.deepEquals(this.backgroundPhotoPath, other.backgroundPhotoPath) && CameraApiPigeonUtils.deepEquals(this.reactionVideoPath, other.reactionVideoPath) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.muteReactionAudio, other.muteReactionAudio) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.backgroundPhotoPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.reactionVideoPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedX)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedY)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.scale)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isCircle)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.muteReactionAudio)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputWidth)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputHeight)
+    return result
+  }
+  override fun toString(): String {
+    return "WireFreezeFrameExportRequest(backgroundPhotoPath=$backgroundPhotoPath, reactionVideoPath=$reactionVideoPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, muteReactionAudio=$muteReactionAudio, outputWidth=$outputWidth, outputHeight=$outputHeight)"
+  }
+}
 private open class CameraApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1008,6 +1077,11 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
           WireExportStatus.fromList(it)
         }
       }
+      147.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireFreezeFrameExportRequest.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1085,6 +1159,10 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
         stream.write(146)
         writeValue(stream, value.toList())
       }
+      is WireFreezeFrameExportRequest -> {
+        stream.write(147)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1137,6 +1215,16 @@ interface CameraEngineHostApi {
   fun saveProjectJson(projectId: String, json: String)
   /** Loads all saved MediaProject JSON documents from offline storage. */
   fun loadAllProjectsJson(): List<String>
+  /** Deletes a saved MediaProject JSON document without touching shared media. */
+  fun deleteProjectJson(projectId: String): Boolean
+  /** Exports a freeze-frame JPEG background with a live reaction video overlay. */
+  fun exportFreezeFrameVideo(request: WireFreezeFrameExportRequest, callback: (Result<String>) -> Unit)
+  /** Persists a Teleprompter script JSON document offline. */
+  fun saveScriptJson(scriptId: String, json: String)
+  /** Loads all saved Teleprompter script JSON documents. */
+  fun loadAllScriptsJson(): List<String>
+  /** Deletes a saved Teleprompter script JSON document. */
+  fun deleteScriptJson(scriptId: String): Boolean
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -1514,6 +1602,94 @@ interface CameraEngineHostApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.loadAllProjectsJson())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteProjectJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val projectIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.deleteProjectJson(projectIdArg))
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportFreezeFrameVideo$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as WireFreezeFrameExportRequest
+            api.exportFreezeFrameVideo(requestArg) { result: Result<String> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.saveScriptJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scriptIdArg = args[0] as String
+            val jsonArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.saveScriptJson(scriptIdArg, jsonArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.loadAllScriptsJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.loadAllScriptsJson())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteScriptJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scriptIdArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.deleteScriptJson(scriptIdArg))
             } catch (exception: Throwable) {
               CameraApiPigeonUtils.wrapError(exception)
             }

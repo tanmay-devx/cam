@@ -32,6 +32,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Real Android Camera2 session controller supporting:
@@ -72,6 +73,7 @@ class Camera2SessionController(private val context: Context) {
     private var pendingStartCallback: ((Result<Unit>) -> Unit)? = null
     private var pendingPhotoCallback: ((Result<String>) -> Unit)? = null
     private var pendingPhotoFile: File? = null
+    private val sessionGeneration = AtomicInteger(0)
 
     private val mediaRootDir: File by lazy {
         val base = context.getExternalFilesDir(null) ?: context.filesDir
@@ -323,7 +325,7 @@ class Camera2SessionController(private val context: Context) {
         }
         val path = stopRecordingInternal()
         if (cameraDevice != null && textureView?.isAvailable == true) {
-            createPreviewSession { _ -> }
+            createPreviewSession(sessionGeneration.get()) { _ -> }
         }
         if (path != null) {
             callback(Result.success(path))
@@ -359,6 +361,7 @@ class Camera2SessionController(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun openAndStartPreview(callback: (Result<Unit>) -> Unit) {
+        val gen = sessionGeneration.incrementAndGet()
         closeCameraObjects()
         ensureBackgroundThread()
 
@@ -367,8 +370,12 @@ class Camera2SessionController(private val context: Context) {
                 currentCameraId,
                 object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
+                        if (gen != sessionGeneration.get()) {
+                            camera.close()
+                            return
+                        }
                         cameraDevice = camera
-                        createPreviewSession(callback)
+                        createPreviewSession(gen, callback)
                     }
 
                     override fun onDisconnected(camera: CameraDevice) {
@@ -383,6 +390,7 @@ class Camera2SessionController(private val context: Context) {
                         if (cameraDevice === camera) {
                             cameraDevice = null
                         }
+                        if (gen != sessionGeneration.get()) return
                         callback(
                             Result.failure(
                                 IllegalStateException("CameraDevice error code: $error"),
@@ -393,11 +401,14 @@ class Camera2SessionController(private val context: Context) {
                 backgroundHandler,
             )
         } catch (e: Exception) {
-            callback(Result.failure(e))
+            if (gen == sessionGeneration.get()) {
+                callback(Result.failure(e))
+            }
         }
     }
 
-    private fun createPreviewSession(callback: (Result<Unit>) -> Unit) {
+    private fun createPreviewSession(gen: Int, callback: (Result<Unit>) -> Unit) {
+        if (gen != sessionGeneration.get()) return
         val device = cameraDevice ?: run {
             callback(Result.failure(IllegalStateException("CameraDevice is null.")))
             return
@@ -447,45 +458,70 @@ class Camera2SessionController(private val context: Context) {
         imageReader?.close()
         imageReader = reader
 
-        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
-            addTarget(previewSurface)
-            set(
-                CaptureRequest.CONTROL_AF_MODE,
-                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
-            )
-            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
-            applyFlashMode(this)
+        val builder = try {
+            device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+                addTarget(previewSurface)
+                set(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                )
+                set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
+                applyFlashMode(this)
+            }
+        } catch (e: Exception) {
+            if (gen == sessionGeneration.get()) {
+                callback(Result.failure(e))
+            }
+            return
         }
         previewRequestBuilder = builder
 
-        @Suppress("DEPRECATION")
-        device.createCaptureSession(
-            listOf(previewSurface, reader.surface),
-            object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    captureSession = session
-                    try {
-                        session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-                        view.post { configurePreviewTransform(view.width, view.height) }
-                        callback(Result.success(Unit))
-                    } catch (e: Exception) {
-                        callback(Result.failure(e))
+        try {
+            @Suppress("DEPRECATION")
+            device.createCaptureSession(
+                listOf(previewSurface, reader.surface),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        if (gen != sessionGeneration.get()) {
+                            try {
+                                session.close()
+                            } catch (_: Exception) {
+                                // Stale session teardown.
+                            }
+                            return
+                        }
+                        captureSession = session
+                        try {
+                            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+                            view.post { configurePreviewTransform(view.width, view.height) }
+                            callback(Result.success(Unit))
+                        } catch (e: Exception) {
+                            if (gen == sessionGeneration.get()) {
+                                callback(Result.failure(e))
+                            }
+                        }
                     }
-                }
 
-                override fun onConfigureFailed(session: CameraCaptureSession) {
-                    callback(
-                        Result.failure(
-                            IllegalStateException("CameraCaptureSession configuration failed."),
-                        ),
-                    )
-                }
-            },
-            backgroundHandler,
-        )
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        if (gen != sessionGeneration.get()) return
+                        callback(
+                            Result.failure(
+                                IllegalStateException("CameraCaptureSession configuration failed."),
+                            ),
+                        )
+                    }
+                },
+                backgroundHandler,
+            )
+        } catch (e: Exception) {
+            if (gen == sessionGeneration.get()) {
+                callback(Result.failure(e))
+            }
+        }
     }
 
     private fun stopPreviewInternal() {
+        sessionGeneration.incrementAndGet()
         if (isRecording) {
             stopRecordingInternal()
         }

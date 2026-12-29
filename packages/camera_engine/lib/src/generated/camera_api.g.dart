@@ -940,6 +940,91 @@ class WireExportStatus {
   }
 }
 
+class WireFreezeFrameExportRequest {
+  WireFreezeFrameExportRequest({
+    required this.backgroundPhotoPath,
+    required this.reactionVideoPath,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.isCircle,
+    required this.muteReactionAudio,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  String backgroundPhotoPath;
+
+  String reactionVideoPath;
+
+  double normalizedX;
+
+  double normalizedY;
+
+  double scale;
+
+  bool isCircle;
+
+  bool muteReactionAudio;
+
+  int outputWidth;
+
+  int outputHeight;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      backgroundPhotoPath,
+      reactionVideoPath,
+      normalizedX,
+      normalizedY,
+      scale,
+      isCircle,
+      muteReactionAudio,
+      outputWidth,
+      outputHeight,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WireFreezeFrameExportRequest decode(Object result) {
+    result as List<Object?>;
+    return WireFreezeFrameExportRequest(
+      backgroundPhotoPath: result[0]! as String,
+      reactionVideoPath: result[1]! as String,
+      normalizedX: result[2]! as double,
+      normalizedY: result[3]! as double,
+      scale: result[4]! as double,
+      isCircle: result[5]! as bool,
+      muteReactionAudio: result[6]! as bool,
+      outputWidth: result[7]! as int,
+      outputHeight: result[8]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WireFreezeFrameExportRequest || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(backgroundPhotoPath, other.backgroundPhotoPath) && _deepEquals(reactionVideoPath, other.reactionVideoPath) && _deepEquals(normalizedX, other.normalizedX) && _deepEquals(normalizedY, other.normalizedY) && _deepEquals(scale, other.scale) && _deepEquals(isCircle, other.isCircle) && _deepEquals(muteReactionAudio, other.muteReactionAudio) && _deepEquals(outputWidth, other.outputWidth) && _deepEquals(outputHeight, other.outputHeight);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WireFreezeFrameExportRequest(backgroundPhotoPath: $backgroundPhotoPath, reactionVideoPath: $reactionVideoPath, normalizedX: $normalizedX, normalizedY: $normalizedY, scale: $scale, isCircle: $isCircle, muteReactionAudio: $muteReactionAudio, outputWidth: $outputWidth, outputHeight: $outputHeight)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1002,6 +1087,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is WireExportStatus) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
+    }    else if (value is WireFreezeFrameExportRequest) {
+      buffer.putUint8(147);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1051,6 +1139,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return WirePipExportRequest.decode(readValue(buffer)!);
       case 146:
         return WireExportStatus.decode(readValue(buffer)!);
+      case 147:
+        return WireFreezeFrameExportRequest.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1500,5 +1590,104 @@ class CameraEngineHostApi {
     )
     ;
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// Deletes a saved MediaProject JSON document without touching shared media.
+  Future<bool> deleteProjectJson(String projectId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteProjectJson$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[projectId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
+  }
+
+  /// Exports a freeze-frame JPEG background with a live reaction video overlay.
+  Future<String> exportFreezeFrameVideo(WireFreezeFrameExportRequest request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportFreezeFrameVideo$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  /// Persists a Teleprompter script JSON document offline.
+  Future<void> saveScriptJson(String scriptId, String json) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.saveScriptJson$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scriptId, json]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Loads all saved Teleprompter script JSON documents.
+  Future<List<String>> loadAllScriptsJson() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.loadAllScriptsJson$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return (pigeonVar_replyValue! as List<Object?>).cast<String>();
+  }
+
+  /// Deletes a saved Teleprompter script JSON document.
+  Future<bool> deleteScriptJson(String scriptId) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteScriptJson$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scriptId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as bool;
   }
 }

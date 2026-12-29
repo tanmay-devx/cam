@@ -54,7 +54,11 @@ class _DeviceCapabilitiesScreenState extends State<DeviceCapabilitiesScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                    const Icon(
+                      Icons.error_outline,
+                      size: 48,
+                      color: Colors.red,
+                    ),
                     const SizedBox(height: 12),
                     Text(
                       'Failed to read camera capabilities:\n${snapshot.error}',

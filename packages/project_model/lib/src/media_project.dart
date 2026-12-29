@@ -181,7 +181,8 @@ final class MediaClip {
   static MediaClip fromJson(Map<String, Object?> json) => MediaClip(
         id: json['id']! as String,
         sourceUri: json['sourceUri']! as String,
-        cameraFacing: CameraFacing.values.byName(json['cameraFacing']! as String),
+        cameraFacing:
+            CameraFacing.values.byName(json['cameraFacing']! as String),
         startMs: json['startMs']! as int,
         endMs: json['endMs']! as int,
         timelineOffsetMs: json['timelineOffsetMs']! as int,
@@ -283,8 +284,8 @@ final class MediaProject {
       teleprompterScriptId: json['teleprompterScriptId'] as String?,
       pipOverlay:
           rawOverlay != null ? PipOverlaySettings.fromJson(rawOverlay) : null,
-      exportSettings:
-          ExportSettings.fromJson(json['exportSettings']! as Map<String, Object?>),
+      exportSettings: ExportSettings.fromJson(
+          json['exportSettings']! as Map<String, Object?>),
     );
   }
 }

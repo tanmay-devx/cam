@@ -23,8 +23,8 @@ class CameraEngineClient {
 
   final CameraEngineHostApi _api;
 
-  Future<DeviceCameraCapabilities> getCameraCapabilities() =>
-      _guard(() async => mapWireDeviceCapabilities(await _api.getCameraCapabilities()));
+  Future<DeviceCameraCapabilities> getCameraCapabilities() => _guard(() async =>
+      mapWireDeviceCapabilities(await _api.getCameraCapabilities()));
 
   Future<ConcurrentCameraCapabilities> getConcurrentCameraCapabilities() =>
       _guard(
@@ -33,8 +33,8 @@ class CameraEngineClient {
         ),
       );
 
-  Future<DeviceCameraCapabilities> refreshCapabilities() =>
-      _guard(() async => mapWireDeviceCapabilities(await _api.refreshCapabilities()));
+  Future<DeviceCameraCapabilities> refreshCapabilities() => _guard(
+      () async => mapWireDeviceCapabilities(await _api.refreshCapabilities()));
 
   Future<CameraPermissionStatus> requestPermissions() => _guard(() async {
         final wire = await _api.requestPermissions();
@@ -107,8 +107,7 @@ class CameraEngineClient {
         );
       });
 
-  Future<bool> deleteMedia(String path) =>
-      _guard(() => _api.deleteMedia(path));
+  Future<bool> deleteMedia(String path) => _guard(() => _api.deleteMedia(path));
 
   Future<void> shareMedia(String path) => _guard(() => _api.shareMedia(path));
 
@@ -173,8 +172,7 @@ class CameraEngineClient {
   Future<void> saveScriptJson(String scriptId, String json) =>
       _guard(() => _api.saveScriptJson(scriptId, json));
 
-  Future<List<String>> loadAllScriptsJson() =>
-      _guard(_api.loadAllScriptsJson);
+  Future<List<String>> loadAllScriptsJson() => _guard(_api.loadAllScriptsJson);
 
   Future<bool> deleteScriptJson(String scriptId) =>
       _guard(() => _api.deleteScriptJson(scriptId));

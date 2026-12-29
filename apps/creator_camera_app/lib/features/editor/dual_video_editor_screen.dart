@@ -44,7 +44,8 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   @override
   void initState() {
     super.initState();
-    _projectId = widget.existingProject?.id ??
+    _projectId =
+        widget.existingProject?.id ??
         'seq_${DateTime.now().millisecondsSinceEpoch}';
     _overlay = widget.existingProject?.pipOverlay ?? const PipOverlaySettings();
     unawaited(_loadMetadataAndSave());
@@ -58,7 +59,9 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
 
   Future<void> _loadMetadataAndSave() async {
     try {
-      final primaryMeta = await _client.getVideoMetadata(widget.primaryVideoPath);
+      final primaryMeta = await _client.getVideoMetadata(
+        widget.primaryVideoPath,
+      );
       if (mounted) {
         setState(() {
           _durationMs = primaryMeta.durationMs;
@@ -149,7 +152,9 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
       final primary = _primaryChannel;
       if (primary == null || !mounted) return;
       try {
-        final state = await primary.invokeMapMethod<String, Object?>('getState');
+        final state = await primary.invokeMapMethod<String, Object?>(
+          'getState',
+        );
         if (state == null || !mounted) return;
         setState(() {
           _positionMs = (state['positionMs'] as num?)?.toInt() ?? 0;
@@ -274,10 +279,14 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                 final canvasH = constraints.maxHeight;
                 final pipW = canvasW * _overlay.scale;
                 final pipH = isCircle ? pipW : pipW * (4 / 3);
-                final left =
-                    (_overlay.normalizedX * canvasW).clamp(0.0, canvasW - pipW);
-                final top =
-                    (_overlay.normalizedY * canvasH).clamp(0.0, canvasH - pipH);
+                final left = (_overlay.normalizedX * canvasW).clamp(
+                  0.0,
+                  canvasW - pipW,
+                );
+                final top = (_overlay.normalizedY * canvasH).clamp(
+                  0.0,
+                  canvasH - pipH,
+                );
 
                 return Stack(
                   fit: StackFit.expand,
@@ -287,7 +296,8 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                         viewType: 'com.creatorcamera/video_player',
                         creationParams: <String, Object?>{
                           'path': widget.primaryVideoPath,
-                          'muted': _overlay.audioSource ==
+                          'muted':
+                              _overlay.audioSource ==
                               AudioSourceMix.secondaryOnly,
                           'looping': true,
                           'autoPlay': true,
@@ -311,8 +321,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                         onPanUpdate: (details) {
                           final nx = ((left + details.delta.dx) / canvasW)
                               .clamp(0.0, 1.0 - _overlay.scale);
-                          final ny = ((top + details.delta.dy) / canvasH)
-                              .clamp(0.0, (canvasH - pipH) / canvasH);
+                          final ny = ((top + details.delta.dy) / canvasH).clamp(
+                            0.0,
+                            (canvasH - pipH) / canvasH,
+                          );
                           setState(() {
                             _overlay = _overlay.copyWith(
                               normalizedX: nx,
@@ -337,7 +349,8 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                                   viewType: 'com.creatorcamera/video_player',
                                   creationParams: <String, Object?>{
                                     'path': widget.secondaryVideoPath,
-                                    'muted': _overlay.audioSource ==
+                                    'muted':
+                                        _overlay.audioSource ==
                                         AudioSourceMix.primaryOnly,
                                     'looping': true,
                                     'autoPlay': true,

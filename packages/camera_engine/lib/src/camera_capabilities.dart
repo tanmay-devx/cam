@@ -35,7 +35,8 @@ final class CameraOutputSize {
 
   String get label => '${width}x$height';
 
-  factory CameraOutputSize.fromMap(Map<Object?, Object?> map) => CameraOutputSize(
+  factory CameraOutputSize.fromMap(Map<Object?, Object?> map) =>
+      CameraOutputSize(
         width: (map['width'] as num?)?.toInt() ?? 0,
         height: (map['height'] as num?)?.toInt() ?? 0,
       );
@@ -51,7 +52,8 @@ final class CameraFpsRange {
   final int minFps;
   final int maxFps;
 
-  String get label => minFps == maxFps ? '${maxFps}fps' : '$minFps-${maxFps}fps';
+  String get label =>
+      minFps == maxFps ? '${maxFps}fps' : '$minFps-${maxFps}fps';
 
   factory CameraFpsRange.fromMap(Map<Object?, Object?> map) => CameraFpsRange(
         minFps: (map['minFps'] as num?)?.toInt() ?? 0,

@@ -5,11 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../gallery/video_player_screen.dart';
 
-/// Displays real-time Media3 Transformer PiP MP4 export progress and actions.
+/// Displays real-time Media3 Transformer MP4 export progress and actions
+/// for both Sequential PiP and Freeze-frame + Live Reaction compositions.
 class ExportScreen extends StatefulWidget {
-  const ExportScreen({super.key, required this.request});
+  const ExportScreen({super.key, this.request, this.freezeRequest})
+    : assert(request != null || freezeRequest != null);
 
-  final PipExportRequest request;
+  final PipExportRequest? request;
+  final FreezeFrameExportRequest? freezeRequest;
 
   @override
   State<ExportScreen> createState() => _ExportScreenState();
@@ -61,7 +64,9 @@ class _ExportScreenState extends State<ExportScreen> {
     });
 
     try {
-      final path = await _client.exportPipVideo(widget.request);
+      final path = widget.freezeRequest != null
+          ? await _client.exportFreezeFrameVideo(widget.freezeRequest!)
+          : await _client.exportPipVideo(widget.request!);
       _pollTimer?.cancel();
       if (!mounted) return;
       setState(() {
@@ -93,6 +98,9 @@ class _ExportScreenState extends State<ExportScreen> {
   @override
   Widget build(BuildContext context) {
     final pct = (_progress * 100).clamp(0, 100).toStringAsFixed(0);
+    final label = widget.freezeRequest != null
+        ? 'Exporting Freeze-frame video...'
+        : 'Exporting PiP video...';
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -111,7 +119,7 @@ class _ExportScreenState extends State<ExportScreen> {
                 const Icon(Icons.movie_creation, size: 56, color: Colors.amber),
                 const SizedBox(height: 16),
                 Text(
-                  'Exporting PiP video... $pct%',
+                  '$label $pct%',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -119,7 +127,9 @@ class _ExportScreenState extends State<ExportScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                LinearProgressIndicator(value: _progress > 0 ? _progress : null),
+                LinearProgressIndicator(
+                  value: _progress > 0 ? _progress : null,
+                ),
                 const SizedBox(height: 24),
                 OutlinedButton.icon(
                   onPressed: _cancel,
@@ -127,7 +137,11 @@ class _ExportScreenState extends State<ExportScreen> {
                   label: const Text('Cancel Export'),
                 ),
               ] else if (_error != null) ...[
-                const Icon(Icons.error_outline, size: 56, color: Colors.redAccent),
+                const Icon(
+                  Icons.error_outline,
+                  size: 56,
+                  color: Colors.redAccent,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   _error!,
@@ -164,7 +178,7 @@ class _ExportScreenState extends State<ExportScreen> {
                       MaterialPageRoute<void>(
                         builder: (_) => VideoPlayerScreen(
                           path: _outputPath!,
-                          title: 'Exported PiP Video',
+                          title: 'Exported Video',
                         ),
                       ),
                     );

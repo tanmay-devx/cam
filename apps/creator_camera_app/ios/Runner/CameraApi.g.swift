@@ -897,6 +897,81 @@ struct WireExportStatus: Hashable, CustomStringConvertible {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
+  var backgroundPhotoPath: String
+  var reactionVideoPath: String
+  var normalizedX: Double
+  var normalizedY: Double
+  var scale: Double
+  var isCircle: Bool
+  var muteReactionAudio: Bool
+  var outputWidth: Int64
+  var outputHeight: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireFreezeFrameExportRequest? {
+    let backgroundPhotoPath = pigeonVar_list[0] as! String
+    let reactionVideoPath = pigeonVar_list[1] as! String
+    let normalizedX = pigeonVar_list[2] as! Double
+    let normalizedY = pigeonVar_list[3] as! Double
+    let scale = pigeonVar_list[4] as! Double
+    let isCircle = pigeonVar_list[5] as! Bool
+    let muteReactionAudio = pigeonVar_list[6] as! Bool
+    let outputWidth = pigeonVar_list[7] as! Int64
+    let outputHeight = pigeonVar_list[8] as! Int64
+
+    return WireFreezeFrameExportRequest(
+      backgroundPhotoPath: backgroundPhotoPath,
+      reactionVideoPath: reactionVideoPath,
+      normalizedX: normalizedX,
+      normalizedY: normalizedY,
+      scale: scale,
+      isCircle: isCircle,
+      muteReactionAudio: muteReactionAudio,
+      outputWidth: outputWidth,
+      outputHeight: outputHeight
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      backgroundPhotoPath,
+      reactionVideoPath,
+      normalizedX,
+      normalizedY,
+      scale,
+      isCircle,
+      muteReactionAudio,
+      outputWidth,
+      outputHeight,
+    ]
+  }
+  static func == (lhs: WireFreezeFrameExportRequest, rhs: WireFreezeFrameExportRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.backgroundPhotoPath, rhs.backgroundPhotoPath) && CameraApiPigeonInternal.deepEquals(lhs.reactionVideoPath, rhs.reactionVideoPath) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.muteReactionAudio, rhs.muteReactionAudio) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireFreezeFrameExportRequest")
+    CameraApiPigeonInternal.deepHash(value: backgroundPhotoPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: reactionVideoPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedX, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedY, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: scale, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isCircle, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: muteReactionAudio, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputWidth, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputHeight, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireFreezeFrameExportRequest(backgroundPhotoPath: \(String(describing: backgroundPhotoPath)), reactionVideoPath: \(String(describing: reactionVideoPath)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), isCircle: \(String(describing: isCircle)), muteReactionAudio: \(String(describing: muteReactionAudio)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)))"
+  }
+}
+
 private class CameraApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -956,6 +1031,8 @@ private class CameraApiPigeonCodecReader: FlutterStandardReader {
       return WirePipExportRequest.fromList(self.readValue() as! [Any?])
     case 146:
       return WireExportStatus.fromList(self.readValue() as! [Any?])
+    case 147:
+      return WireFreezeFrameExportRequest.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1017,6 +1094,9 @@ private class CameraApiPigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? WireExportStatus {
       super.writeByte(146)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireFreezeFrameExportRequest {
+      super.writeByte(147)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1085,6 +1165,16 @@ protocol CameraEngineHostApi {
   func saveProjectJson(projectId: String, json: String) throws
   /// Loads all saved MediaProject JSON documents from offline storage.
   func loadAllProjectsJson() throws -> [String]
+  /// Deletes a saved MediaProject JSON document without touching shared media.
+  func deleteProjectJson(projectId: String) throws -> Bool
+  /// Exports a freeze-frame JPEG background with a live reaction video overlay.
+  func exportFreezeFrameVideo(request: WireFreezeFrameExportRequest, completion: @escaping (Result<String, Error>) -> Void)
+  /// Persists a Teleprompter script JSON document offline.
+  func saveScriptJson(scriptId: String, json: String) throws
+  /// Loads all saved Teleprompter script JSON documents.
+  func loadAllScriptsJson() throws -> [String]
+  /// Deletes a saved Teleprompter script JSON document.
+  func deleteScriptJson(scriptId: String) throws -> Bool
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1435,6 +1525,87 @@ class CameraEngineHostApiSetup {
       }
     } else {
       loadAllProjectsJsonChannel.setMessageHandler(nil)
+    }
+    /// Deletes a saved MediaProject JSON document without touching shared media.
+    let deleteProjectJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteProjectJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deleteProjectJsonChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let projectIdArg = args[0] as! String
+        do {
+          let result = try api.deleteProjectJson(projectId: projectIdArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      deleteProjectJsonChannel.setMessageHandler(nil)
+    }
+    /// Exports a freeze-frame JPEG background with a live reaction video overlay.
+    let exportFreezeFrameVideoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportFreezeFrameVideo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      exportFreezeFrameVideoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! WireFreezeFrameExportRequest
+        api.exportFreezeFrameVideo(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      exportFreezeFrameVideoChannel.setMessageHandler(nil)
+    }
+    /// Persists a Teleprompter script JSON document offline.
+    let saveScriptJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.saveScriptJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveScriptJsonChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let scriptIdArg = args[0] as! String
+        let jsonArg = args[1] as! String
+        do {
+          try api.saveScriptJson(scriptId: scriptIdArg, json: jsonArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      saveScriptJsonChannel.setMessageHandler(nil)
+    }
+    /// Loads all saved Teleprompter script JSON documents.
+    let loadAllScriptsJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.loadAllScriptsJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      loadAllScriptsJsonChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.loadAllScriptsJson()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      loadAllScriptsJsonChannel.setMessageHandler(nil)
+    }
+    /// Deletes a saved Teleprompter script JSON document.
+    let deleteScriptJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.deleteScriptJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deleteScriptJsonChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let scriptIdArg = args[0] as! String
+        do {
+          let result = try api.deleteScriptJson(scriptId: scriptIdArg)
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      deleteScriptJsonChannel.setMessageHandler(nil)
     }
   }
 }
