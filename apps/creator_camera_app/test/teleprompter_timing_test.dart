@@ -44,4 +44,30 @@ void main() {
     expect(formatPromptDuration(12500), '0:13');
     expect(formatPromptDuration(65000), '1:05');
   });
+
+  test('VoicePauseDetector pauses after sustained silence and resumes with hysteresis', () {
+    final detector = VoicePauseDetector(
+      speechThreshold: 1800,
+      pauseDelayMs: 600,
+      resumeHoldMs: 120,
+    );
+
+    expect(detector.isSpeaking, isTrue);
+
+    // Brief silence should not pause.
+    expect(detector.update(200, elapsedMs: 300), isFalse);
+    expect(detector.isSpeaking, isTrue);
+
+    // Sustained silence pauses.
+    expect(detector.update(150, elapsedMs: 350), isTrue);
+    expect(detector.isSpeaking, isFalse);
+
+    // Brief spike below resumeHoldMs should not resume.
+    expect(detector.update(2500, elapsedMs: 60), isFalse);
+    expect(detector.isSpeaking, isFalse);
+
+    // Sustained speech resumes.
+    expect(detector.update(2600, elapsedMs: 100), isTrue);
+    expect(detector.isSpeaking, isTrue);
+  });
 }

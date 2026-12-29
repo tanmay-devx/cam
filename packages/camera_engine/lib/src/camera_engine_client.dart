@@ -177,6 +177,43 @@ class CameraEngineClient {
   Future<bool> deleteScriptJson(String scriptId) =>
       _guard(() => _api.deleteScriptJson(scriptId));
 
+  Future<CameraControlCapabilities> getCameraControlCapabilities() =>
+      _guard(() async {
+        final wire = await _api.getCameraControlCapabilities();
+        return CameraControlCapabilities(
+          minZoom: wire.minZoom,
+          maxZoom: wire.maxZoom,
+          usesZoomRatio: wire.usesZoomRatio,
+          minExposureIndex: wire.minExposureIndex,
+          maxExposureIndex: wire.maxExposureIndex,
+          exposureStep: wire.exposureStep,
+          supportsFocusMetering: wire.supportsFocusMetering,
+          supportsExposureMetering: wire.supportsExposureMetering,
+        );
+      });
+
+  Future<void> setZoom(double zoom) => _guard(() => _api.setZoom(zoom));
+
+  Future<void> setExposureCompensation(int index) =>
+      _guard(() => _api.setExposureCompensation(index));
+
+  Future<void> focusAndMeter(double normalizedX, double normalizedY) =>
+      _guard(() => _api.focusAndMeter(normalizedX, normalizedY));
+
+  Future<int> getRecordingAmplitude() => _guard(_api.getRecordingAmplitude);
+
+  Future<void> setVolumeShutterEnabled(bool enabled) =>
+      _guard(() => _api.setVolumeShutterEnabled(enabled));
+
+  /// Registers a typed Pigeon listener for hardware volume shutter presses.
+  void setVolumeShutterListener(void Function(String direction)? listener) {
+    if (listener == null) {
+      CameraHardwareEventsApi.setUp(null);
+      return;
+    }
+    CameraHardwareEventsApi.setUp(_HardwareEventsAdapter(listener));
+  }
+
   Future<T> _guard<T>(Future<T> Function() action) async {
     try {
       return await action();
@@ -187,6 +224,15 @@ class CameraEngineClient {
       );
     }
   }
+}
+
+final class _HardwareEventsAdapter implements CameraHardwareEventsApi {
+  _HardwareEventsAdapter(this._onVolumeShutter);
+
+  final void Function(String direction) _onVolumeShutter;
+
+  @override
+  void onVolumeShutterPressed(String direction) => _onVolumeShutter(direction);
 }
 
 /// Maps a Pigeon [WireDeviceCameraCapabilities] DTO into domain models.

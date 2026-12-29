@@ -55,6 +55,10 @@ private func wrapError(_ error: Any) -> [Any?] {
   ]
 }
 
+private func createConnectionError(withChannelName channelName: String) -> PigeonError {
+  return PigeonError(code: "channel-error", message: "Unable to establish connection on channel: '\(channelName)'.", details: "")
+}
+
 enum CameraApiPigeonInternal {
   static func isNullish(_ value: Any?) -> Bool {
     guard let innerValue = value else {
@@ -972,6 +976,76 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireCameraControlCapabilities: Hashable, CustomStringConvertible {
+  var minZoom: Double
+  var maxZoom: Double
+  var usesZoomRatio: Bool
+  var minExposureIndex: Int64
+  var maxExposureIndex: Int64
+  var exposureStep: Double
+  var supportsFocusMetering: Bool
+  var supportsExposureMetering: Bool
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireCameraControlCapabilities? {
+    let minZoom = pigeonVar_list[0] as! Double
+    let maxZoom = pigeonVar_list[1] as! Double
+    let usesZoomRatio = pigeonVar_list[2] as! Bool
+    let minExposureIndex = pigeonVar_list[3] as! Int64
+    let maxExposureIndex = pigeonVar_list[4] as! Int64
+    let exposureStep = pigeonVar_list[5] as! Double
+    let supportsFocusMetering = pigeonVar_list[6] as! Bool
+    let supportsExposureMetering = pigeonVar_list[7] as! Bool
+
+    return WireCameraControlCapabilities(
+      minZoom: minZoom,
+      maxZoom: maxZoom,
+      usesZoomRatio: usesZoomRatio,
+      minExposureIndex: minExposureIndex,
+      maxExposureIndex: maxExposureIndex,
+      exposureStep: exposureStep,
+      supportsFocusMetering: supportsFocusMetering,
+      supportsExposureMetering: supportsExposureMetering
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      minZoom,
+      maxZoom,
+      usesZoomRatio,
+      minExposureIndex,
+      maxExposureIndex,
+      exposureStep,
+      supportsFocusMetering,
+      supportsExposureMetering,
+    ]
+  }
+  static func == (lhs: WireCameraControlCapabilities, rhs: WireCameraControlCapabilities) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.minZoom, rhs.minZoom) && CameraApiPigeonInternal.deepEquals(lhs.maxZoom, rhs.maxZoom) && CameraApiPigeonInternal.deepEquals(lhs.usesZoomRatio, rhs.usesZoomRatio) && CameraApiPigeonInternal.deepEquals(lhs.minExposureIndex, rhs.minExposureIndex) && CameraApiPigeonInternal.deepEquals(lhs.maxExposureIndex, rhs.maxExposureIndex) && CameraApiPigeonInternal.deepEquals(lhs.exposureStep, rhs.exposureStep) && CameraApiPigeonInternal.deepEquals(lhs.supportsFocusMetering, rhs.supportsFocusMetering) && CameraApiPigeonInternal.deepEquals(lhs.supportsExposureMetering, rhs.supportsExposureMetering)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireCameraControlCapabilities")
+    CameraApiPigeonInternal.deepHash(value: minZoom, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: maxZoom, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: usesZoomRatio, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: minExposureIndex, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: maxExposureIndex, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: exposureStep, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supportsFocusMetering, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: supportsExposureMetering, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireCameraControlCapabilities(minZoom: \(String(describing: minZoom)), maxZoom: \(String(describing: maxZoom)), usesZoomRatio: \(String(describing: usesZoomRatio)), minExposureIndex: \(String(describing: minExposureIndex)), maxExposureIndex: \(String(describing: maxExposureIndex)), exposureStep: \(String(describing: exposureStep)), supportsFocusMetering: \(String(describing: supportsFocusMetering)), supportsExposureMetering: \(String(describing: supportsExposureMetering)))"
+  }
+}
+
 private class CameraApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -1033,6 +1107,8 @@ private class CameraApiPigeonCodecReader: FlutterStandardReader {
       return WireExportStatus.fromList(self.readValue() as! [Any?])
     case 147:
       return WireFreezeFrameExportRequest.fromList(self.readValue() as! [Any?])
+    case 148:
+      return WireCameraControlCapabilities.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1097,6 +1173,9 @@ private class CameraApiPigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? WireFreezeFrameExportRequest {
       super.writeByte(147)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireCameraControlCapabilities {
+      super.writeByte(148)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1175,6 +1254,18 @@ protocol CameraEngineHostApi {
   func loadAllScriptsJson() throws -> [String]
   /// Deletes a saved Teleprompter script JSON document.
   func deleteScriptJson(scriptId: String) throws -> Bool
+  /// Returns real zoom, exposure, and AF/AE metering ranges for the active camera.
+  func getCameraControlCapabilities() throws -> WireCameraControlCapabilities
+  /// Applies zoom clamped to the active camera's supported range.
+  func setZoom(zoom: Double) throws
+  /// Applies AE exposure compensation index clamped to supported range.
+  func setExposureCompensation(index: Int64) throws
+  /// Triggers tap-to-focus & AE metering at normalized preview coordinates (0..1).
+  func focusAndMeter(normalizedX: Double, normalizedY: Double) throws
+  /// Returns current MediaRecorder max amplitude while recording (0 otherwise).
+  func getRecordingAmplitude() throws -> Int64
+  /// Enables/disables hardware volume-key shutter interception for the active camera screen.
+  func setVolumeShutterEnabled(enabled: Bool) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1606,6 +1697,135 @@ class CameraEngineHostApiSetup {
       }
     } else {
       deleteScriptJsonChannel.setMessageHandler(nil)
+    }
+    /// Returns real zoom, exposure, and AF/AE metering ranges for the active camera.
+    let getCameraControlCapabilitiesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getCameraControlCapabilities\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getCameraControlCapabilitiesChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getCameraControlCapabilities()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getCameraControlCapabilitiesChannel.setMessageHandler(nil)
+    }
+    /// Applies zoom clamped to the active camera's supported range.
+    let setZoomChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setZoom\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setZoomChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let zoomArg = args[0] as! Double
+        do {
+          try api.setZoom(zoom: zoomArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setZoomChannel.setMessageHandler(nil)
+    }
+    /// Applies AE exposure compensation index clamped to supported range.
+    let setExposureCompensationChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setExposureCompensation\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setExposureCompensationChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let indexArg = args[0] as! Int64
+        do {
+          try api.setExposureCompensation(index: indexArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setExposureCompensationChannel.setMessageHandler(nil)
+    }
+    /// Triggers tap-to-focus & AE metering at normalized preview coordinates (0..1).
+    let focusAndMeterChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.focusAndMeter\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      focusAndMeterChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let normalizedXArg = args[0] as! Double
+        let normalizedYArg = args[1] as! Double
+        do {
+          try api.focusAndMeter(normalizedX: normalizedXArg, normalizedY: normalizedYArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      focusAndMeterChannel.setMessageHandler(nil)
+    }
+    /// Returns current MediaRecorder max amplitude while recording (0 otherwise).
+    let getRecordingAmplitudeChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getRecordingAmplitude\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      getRecordingAmplitudeChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getRecordingAmplitude()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      getRecordingAmplitudeChannel.setMessageHandler(nil)
+    }
+    /// Enables/disables hardware volume-key shutter interception for the active camera screen.
+    let setVolumeShutterEnabledChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setVolumeShutterEnabled\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      setVolumeShutterEnabledChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let enabledArg = args[0] as! Bool
+        do {
+          try api.setVolumeShutterEnabled(enabled: enabledArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      setVolumeShutterEnabledChannel.setMessageHandler(nil)
+    }
+  }
+}
+
+/// Generated protocol from Pigeon that represents Flutter messages that can be called from Swift.
+protocol CameraHardwareEventsApiProtocol {
+  /// Invoked when hardware volume up/down is pressed while shutter mode is enabled.
+  func onVolumeShutterPressed(direction directionArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
+}
+class CameraHardwareEventsApi: CameraHardwareEventsApiProtocol {
+  private let binaryMessenger: FlutterBinaryMessenger
+  private let messageChannelSuffix: String
+  init(binaryMessenger: FlutterBinaryMessenger, messageChannelSuffix: String = "") {
+    self.binaryMessenger = binaryMessenger
+    self.messageChannelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+  }
+  var codec: CameraApiPigeonCodec {
+    return CameraApiPigeonCodec.shared
+  }
+  /// Invoked when hardware volume up/down is pressed while shutter mode is enabled.
+  func onVolumeShutterPressed(direction directionArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.camera_engine.CameraHardwareEventsApi.onVolumeShutterPressed\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([directionArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
     }
   }
 }

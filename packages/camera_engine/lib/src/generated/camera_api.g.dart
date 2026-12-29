@@ -34,6 +34,16 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
+
+List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty = false}) {
+  if (empty) {
+    return <Object?>[];
+  }
+  if (error == null) {
+    return <Object?>[result];
+  }
+  return <Object?>[error.code, error.message, error.details];
+}
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) {
     return true;
@@ -1025,6 +1035,86 @@ class WireFreezeFrameExportRequest {
   }
 }
 
+class WireCameraControlCapabilities {
+  WireCameraControlCapabilities({
+    required this.minZoom,
+    required this.maxZoom,
+    required this.usesZoomRatio,
+    required this.minExposureIndex,
+    required this.maxExposureIndex,
+    required this.exposureStep,
+    required this.supportsFocusMetering,
+    required this.supportsExposureMetering,
+  });
+
+  double minZoom;
+
+  double maxZoom;
+
+  bool usesZoomRatio;
+
+  int minExposureIndex;
+
+  int maxExposureIndex;
+
+  double exposureStep;
+
+  bool supportsFocusMetering;
+
+  bool supportsExposureMetering;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      minZoom,
+      maxZoom,
+      usesZoomRatio,
+      minExposureIndex,
+      maxExposureIndex,
+      exposureStep,
+      supportsFocusMetering,
+      supportsExposureMetering,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WireCameraControlCapabilities decode(Object result) {
+    result as List<Object?>;
+    return WireCameraControlCapabilities(
+      minZoom: result[0]! as double,
+      maxZoom: result[1]! as double,
+      usesZoomRatio: result[2]! as bool,
+      minExposureIndex: result[3]! as int,
+      maxExposureIndex: result[4]! as int,
+      exposureStep: result[5]! as double,
+      supportsFocusMetering: result[6]! as bool,
+      supportsExposureMetering: result[7]! as bool,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WireCameraControlCapabilities || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(minZoom, other.minZoom) && _deepEquals(maxZoom, other.maxZoom) && _deepEquals(usesZoomRatio, other.usesZoomRatio) && _deepEquals(minExposureIndex, other.minExposureIndex) && _deepEquals(maxExposureIndex, other.maxExposureIndex) && _deepEquals(exposureStep, other.exposureStep) && _deepEquals(supportsFocusMetering, other.supportsFocusMetering) && _deepEquals(supportsExposureMetering, other.supportsExposureMetering);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WireCameraControlCapabilities(minZoom: $minZoom, maxZoom: $maxZoom, usesZoomRatio: $usesZoomRatio, minExposureIndex: $minExposureIndex, maxExposureIndex: $maxExposureIndex, exposureStep: $exposureStep, supportsFocusMetering: $supportsFocusMetering, supportsExposureMetering: $supportsExposureMetering)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1090,6 +1180,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is WireFreezeFrameExportRequest) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
+    }    else if (value is WireCameraControlCapabilities) {
+      buffer.putUint8(148);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1141,6 +1234,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return WireExportStatus.decode(readValue(buffer)!);
       case 147:
         return WireFreezeFrameExportRequest.decode(readValue(buffer)!);
+      case 148:
+        return WireCameraControlCapabilities.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1689,5 +1784,153 @@ class CameraEngineHostApi {
     )
     ;
     return pigeonVar_replyValue! as bool;
+  }
+
+  /// Returns real zoom, exposure, and AF/AE metering ranges for the active camera.
+  Future<WireCameraControlCapabilities> getCameraControlCapabilities() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getCameraControlCapabilities$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as WireCameraControlCapabilities;
+  }
+
+  /// Applies zoom clamped to the active camera's supported range.
+  Future<void> setZoom(double zoom) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setZoom$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[zoom]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Applies AE exposure compensation index clamped to supported range.
+  Future<void> setExposureCompensation(int index) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setExposureCompensation$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[index]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Triggers tap-to-focus & AE metering at normalized preview coordinates (0..1).
+  Future<void> focusAndMeter(double normalizedX, double normalizedY) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.focusAndMeter$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[normalizedX, normalizedY]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Returns current MediaRecorder max amplitude while recording (0 otherwise).
+  Future<int> getRecordingAmplitude() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getRecordingAmplitude$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// Enables/disables hardware volume-key shutter interception for the active camera screen.
+  Future<void> setVolumeShutterEnabled(bool enabled) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setVolumeShutterEnabled$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[enabled]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+}
+
+abstract class CameraHardwareEventsApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  /// Invoked when hardware volume up/down is pressed while shutter mode is enabled.
+  void onVolumeShutterPressed(String direction);
+
+  static void setUp(CameraHardwareEventsApi? api, {BinaryMessenger? binaryMessenger, String messageChannelSuffix = '',}) {
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.camera_engine.CameraHardwareEventsApi.onVolumeShutterPressed$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_direction = args[0]! as String;
+          try {
+            api.onVolumeShutterPressed(arg_direction);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
   }
 }

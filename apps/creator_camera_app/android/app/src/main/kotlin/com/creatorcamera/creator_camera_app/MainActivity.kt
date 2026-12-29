@@ -2,12 +2,14 @@ package com.creatorcamera.creator_camera_app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.creatorcamera.creator_camera_app.camera.Camera2SessionController
 import com.creatorcamera.creator_camera_app.camera.CameraCapabilityDetector
 import com.creatorcamera.creator_camera_app.camera.CameraEngineHostApi
 import com.creatorcamera.creator_camera_app.camera.CameraEngineHostApiImpl
+import com.creatorcamera.creator_camera_app.camera.CameraHardwareEventsApi
 import com.creatorcamera.creator_camera_app.camera.CameraPreviewViewFactory
 import com.creatorcamera.creator_camera_app.camera.MediaCompositor
 import com.creatorcamera.creator_camera_app.camera.MediaToolsController
@@ -21,6 +23,10 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionCallback: ((Result<WirePermissionStatus>) -> Unit)? = null
     private var cameraController: Camera2SessionController? = null
     private var mediaCompositor: MediaCompositor? = null
+    private var hardwareEventsApi: CameraHardwareEventsApi? = null
+
+    @Volatile
+    private var volumeShutterEnabled: Boolean = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -30,6 +36,7 @@ class MainActivity : FlutterActivity() {
         val compositor = MediaCompositor(this)
         cameraController = controller
         mediaCompositor = compositor
+        hardwareEventsApi = CameraHardwareEventsApi(flutterEngine.dartExecutor.binaryMessenger)
 
         flutterEngine.platformViewsController.registry.registerViewFactory(
             "com.creatorcamera/camera_preview",
@@ -47,9 +54,26 @@ class MainActivity : FlutterActivity() {
                 controller = controller,
                 mediaTools = mediaTools,
                 compositor = compositor,
+                volumeShutterToggle = { enabled -> volumeShutterEnabled = enabled },
                 permissionRequester = ::requestCameraAndMicPermissions,
             ),
         )
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (volumeShutterEnabled && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    hardwareEventsApi?.onVolumeShutterPressed("up") {}
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    hardwareEventsApi?.onVolumeShutterPressed("down") {}
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun requestCameraAndMicPermissions(callback: (Result<WirePermissionStatus>) -> Unit) {
@@ -107,11 +131,14 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onPause() {
+        volumeShutterEnabled = false
         cameraController?.stopPreview()
         super.onPause()
     }
 
     override fun onDestroy() {
+        volumeShutterEnabled = false
+        hardwareEventsApi = null
         mediaCompositor?.cancelExport()
         mediaCompositor = null
         cameraController?.releaseAll()

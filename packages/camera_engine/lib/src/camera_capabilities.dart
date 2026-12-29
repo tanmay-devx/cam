@@ -379,3 +379,29 @@ final class FreezeFrameExportRequest {
   final int outputWidth;
   final int outputHeight;
 }
+
+/// Real hardware zoom, exposure, and AF/AE metering limits for the active camera.
+final class CameraControlCapabilities {
+  const CameraControlCapabilities({
+    required this.minZoom,
+    required this.maxZoom,
+    required this.usesZoomRatio,
+    required this.minExposureIndex,
+    required this.maxExposureIndex,
+    required this.exposureStep,
+    required this.supportsFocusMetering,
+    required this.supportsExposureMetering,
+  });
+
+  final double minZoom;
+  final double maxZoom;
+  final bool usesZoomRatio;
+  final int minExposureIndex;
+  final int maxExposureIndex;
+  final double exposureStep;
+  final bool supportsFocusMetering;
+  final bool supportsExposureMetering;
+
+  bool get supportsExposureControl =>
+      maxExposureIndex > minExposureIndex && exposureStep > 0;
+}

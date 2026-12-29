@@ -15,6 +15,9 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 private object CameraApiPigeonUtils {
 
+  fun createConnectionError(channelName: String): FlutterError {
+    return FlutterError("channel-error",  "Unable to establish connection on channel: '$channelName'.", "")  }
+
   fun wrapResult(result: Any?): List<Any?> {
     return listOf(result)
   }
@@ -984,6 +987,71 @@ data class WireFreezeFrameExportRequest (
     return "WireFreezeFrameExportRequest(backgroundPhotoPath=$backgroundPhotoPath, reactionVideoPath=$reactionVideoPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, muteReactionAudio=$muteReactionAudio, outputWidth=$outputWidth, outputHeight=$outputHeight)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireCameraControlCapabilities (
+  val minZoom: Double,
+  val maxZoom: Double,
+  val usesZoomRatio: Boolean,
+  val minExposureIndex: Long,
+  val maxExposureIndex: Long,
+  val exposureStep: Double,
+  val supportsFocusMetering: Boolean,
+  val supportsExposureMetering: Boolean
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireCameraControlCapabilities {
+      val minZoom = pigeonVar_list[0] as Double
+      val maxZoom = pigeonVar_list[1] as Double
+      val usesZoomRatio = pigeonVar_list[2] as Boolean
+      val minExposureIndex = pigeonVar_list[3] as Long
+      val maxExposureIndex = pigeonVar_list[4] as Long
+      val exposureStep = pigeonVar_list[5] as Double
+      val supportsFocusMetering = pigeonVar_list[6] as Boolean
+      val supportsExposureMetering = pigeonVar_list[7] as Boolean
+      return WireCameraControlCapabilities(minZoom, maxZoom, usesZoomRatio, minExposureIndex, maxExposureIndex, exposureStep, supportsFocusMetering, supportsExposureMetering)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      minZoom,
+      maxZoom,
+      usesZoomRatio,
+      minExposureIndex,
+      maxExposureIndex,
+      exposureStep,
+      supportsFocusMetering,
+      supportsExposureMetering,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireCameraControlCapabilities
+    return CameraApiPigeonUtils.deepEquals(this.minZoom, other.minZoom) && CameraApiPigeonUtils.deepEquals(this.maxZoom, other.maxZoom) && CameraApiPigeonUtils.deepEquals(this.usesZoomRatio, other.usesZoomRatio) && CameraApiPigeonUtils.deepEquals(this.minExposureIndex, other.minExposureIndex) && CameraApiPigeonUtils.deepEquals(this.maxExposureIndex, other.maxExposureIndex) && CameraApiPigeonUtils.deepEquals(this.exposureStep, other.exposureStep) && CameraApiPigeonUtils.deepEquals(this.supportsFocusMetering, other.supportsFocusMetering) && CameraApiPigeonUtils.deepEquals(this.supportsExposureMetering, other.supportsExposureMetering)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.minZoom)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.maxZoom)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.usesZoomRatio)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.minExposureIndex)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.maxExposureIndex)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.exposureStep)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsFocusMetering)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.supportsExposureMetering)
+    return result
+  }
+  override fun toString(): String {
+    return "WireCameraControlCapabilities(minZoom=$minZoom, maxZoom=$maxZoom, usesZoomRatio=$usesZoomRatio, minExposureIndex=$minExposureIndex, maxExposureIndex=$maxExposureIndex, exposureStep=$exposureStep, supportsFocusMetering=$supportsFocusMetering, supportsExposureMetering=$supportsExposureMetering)"
+  }
+}
 private open class CameraApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1082,6 +1150,11 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
           WireFreezeFrameExportRequest.fromList(it)
         }
       }
+      148.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireCameraControlCapabilities.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1163,6 +1236,10 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
         stream.write(147)
         writeValue(stream, value.toList())
       }
+      is WireCameraControlCapabilities -> {
+        stream.write(148)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1225,6 +1302,18 @@ interface CameraEngineHostApi {
   fun loadAllScriptsJson(): List<String>
   /** Deletes a saved Teleprompter script JSON document. */
   fun deleteScriptJson(scriptId: String): Boolean
+  /** Returns real zoom, exposure, and AF/AE metering ranges for the active camera. */
+  fun getCameraControlCapabilities(): WireCameraControlCapabilities
+  /** Applies zoom clamped to the active camera's supported range. */
+  fun setZoom(zoom: Double)
+  /** Applies AE exposure compensation index clamped to supported range. */
+  fun setExposureCompensation(index: Long)
+  /** Triggers tap-to-focus & AE metering at normalized preview coordinates (0..1). */
+  fun focusAndMeter(normalizedX: Double, normalizedY: Double)
+  /** Returns current MediaRecorder max amplitude while recording (0 otherwise). */
+  fun getRecordingAmplitude(): Long
+  /** Enables/disables hardware volume-key shutter interception for the active camera screen. */
+  fun setVolumeShutterEnabled(enabled: Boolean)
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -1699,6 +1788,136 @@ interface CameraEngineHostApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getCameraControlCapabilities$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getCameraControlCapabilities())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setZoom$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val zoomArg = args[0] as Double
+            val wrapped: List<Any?> = try {
+              api.setZoom(zoomArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setExposureCompensation$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val indexArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.setExposureCompensation(indexArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.focusAndMeter$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val normalizedXArg = args[0] as Double
+            val normalizedYArg = args[1] as Double
+            val wrapped: List<Any?> = try {
+              api.focusAndMeter(normalizedXArg, normalizedYArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.getRecordingAmplitude$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.getRecordingAmplitude())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.setVolumeShutterEnabled$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val enabledArg = args[0] as Boolean
+            val wrapped: List<Any?> = try {
+              api.setVolumeShutterEnabled(enabledArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/** Generated class from Pigeon that represents Flutter messages that can be called from Kotlin. */
+class CameraHardwareEventsApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by CameraHardwareEventsApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      CameraApiPigeonCodec()
+    }
+  }
+  /** Invoked when hardware volume up/down is pressed while shutter mode is enabled. */
+  fun onVolumeShutterPressed(directionArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.camera_engine.CameraHardwareEventsApi.onVolumeShutterPressed$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(directionArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(CameraApiPigeonUtils.createConnectionError(channelName)))
+      } 
     }
   }
 }

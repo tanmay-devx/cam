@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
@@ -14,6 +15,7 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.MeteringRectangle
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.os.Build
@@ -66,6 +68,21 @@ class Camera2SessionController(private val context: Context) {
     private var sensorOrientation: Int = 90
     private var isFrontCamera: Boolean = false
     private var hasFlash: Boolean = false
+
+    // Phase B1 pro control state & detected hardware limits.
+    private var activeArraySize: Rect? = null
+    private var usesZoomRatio: Boolean = false
+    private var minZoom: Float = 1.0f
+    private var maxZoom: Float = 1.0f
+    private var currentZoom: Float = 1.0f
+
+    private var minExposureIndex: Int = 0
+    private var maxExposureIndex: Int = 0
+    private var exposureStep: Float = 0.0f
+    private var currentExposureIndex: Int = 0
+
+    private var maxAfRegions: Int = 0
+    private var maxAeRegions: Int = 0
 
     private var isRecording: Boolean = false
     private var recordingStartRealtimeMs: Long = 0L
@@ -178,8 +195,108 @@ class Camera2SessionController(private val context: Context) {
         }
         closeCameraObjects()
         currentCameraId = cameraId
+        currentZoom = 1.0f
+        currentExposureIndex = 0
         loadCameraMetadata(cameraId, targetSize.width, targetSize.height)
         startPreview(callback)
+    }
+
+    fun getControlCapabilities(): WireCameraControlCapabilities {
+        return WireCameraControlCapabilities(
+            minZoom = minZoom.toDouble(),
+            maxZoom = maxZoom.toDouble(),
+            usesZoomRatio = usesZoomRatio,
+            minExposureIndex = minExposureIndex.toLong(),
+            maxExposureIndex = maxExposureIndex.toLong(),
+            exposureStep = exposureStep.toDouble(),
+            supportsFocusMetering = maxAfRegions > 0,
+            supportsExposureMetering = maxAeRegions > 0,
+        )
+    }
+
+    fun setZoom(zoom: Double) {
+        currentZoom = zoom.toFloat().coerceIn(minZoom, maxZoom)
+        val builder = previewRequestBuilder ?: return
+        val session = captureSession ?: return
+        try {
+            applyZoom(builder)
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+        } catch (_: Exception) {
+            // Safe ignore if closing.
+        }
+    }
+
+    fun setExposureCompensation(index: Int) {
+        if (maxExposureIndex <= minExposureIndex) return
+        currentExposureIndex = index.coerceIn(minExposureIndex, maxExposureIndex)
+        val builder = previewRequestBuilder ?: return
+        val session = captureSession ?: return
+        try {
+            applyExposure(builder)
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+        } catch (_: Exception) {
+            // Safe ignore if closing.
+        }
+    }
+
+    fun focusAndMeter(normalizedX: Double, normalizedY: Double) {
+        val builder = previewRequestBuilder ?: return
+        val session = captureSession ?: return
+        val array = activeArraySize ?: return
+        if (maxAfRegions <= 0 && maxAeRegions <= 0) return
+
+        val rect = mapNormalizedPointToMeteringRect(
+            nx = normalizedX.toFloat().coerceIn(0f, 1f),
+            ny = normalizedY.toFloat().coerceIn(0f, 1f),
+            array = array,
+        )
+        val meteringRect = MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX)
+
+        try {
+            if (maxAfRegions > 0) {
+                builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(meteringRect))
+                builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+            }
+            if (maxAeRegions > 0) {
+                builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(meteringRect))
+            }
+
+            // Trigger single AF scan, then return repeating request to continuous AF.
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+            session.capture(builder.build(), null, backgroundHandler)
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+
+            backgroundHandler?.postDelayed({
+                val activeBuilder = previewRequestBuilder ?: return@postDelayed
+                val activeSession = captureSession ?: return@postDelayed
+                try {
+                    activeBuilder.set(
+                        CaptureRequest.CONTROL_AF_MODE,
+                        if (isRecording) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                        else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                    )
+                    activeSession.setRepeatingRequest(
+                        activeBuilder.build(),
+                        null,
+                        backgroundHandler,
+                    )
+                } catch (_: Exception) {
+                    // Safe teardown ignore.
+                }
+            }, 2500L)
+        } catch (_: Exception) {
+            // Safe ignore if camera closed mid-focus.
+        }
+    }
+
+    fun getRecordingAmplitude(): Int {
+        if (!isRecording) return 0
+        return try {
+            mediaRecorder?.maxAmplitude ?: 0
+        } catch (_: Exception) {
+            0
+        }
     }
 
     fun setFlashEnabled(enabled: Boolean) {
@@ -292,6 +409,8 @@ class Camera2SessionController(private val context: Context) {
                     )
                     set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
                     applyFlashMode(this)
+                    applyZoom(this)
+                    applyExposure(this)
                 }
                 previewRequestBuilder = builder
 
@@ -481,6 +600,8 @@ class Camera2SessionController(private val context: Context) {
                 )
                 set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
                 applyFlashMode(this)
+                applyZoom(this)
+                applyExposure(this)
             }
         } catch (e: Exception) {
             if (gen == sessionGeneration.get()) {
@@ -640,6 +761,105 @@ class Camera2SessionController(private val context: Context) {
         val supported = streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty().toList()
             .filterNotNull()
         targetSize = pickBestSize(supported, requestedWidth, requestedHeight)
+
+        // Load real zoom, exposure, and AF/AE metering capabilities.
+        activeArraySize = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        maxAfRegions = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+        maxAeRegions = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+
+        val expRange = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val expStep = chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
+        if (expRange != null && expStep != null) {
+            minExposureIndex = expRange.lower
+            maxExposureIndex = expRange.upper
+            exposureStep = expStep.toFloat()
+        } else {
+            minExposureIndex = 0
+            maxExposureIndex = 0
+            exposureStep = 0f
+        }
+        currentExposureIndex = currentExposureIndex.coerceIn(minExposureIndex, maxExposureIndex)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val zoomRange = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+            if (zoomRange != null && zoomRange.upper > zoomRange.lower) {
+                usesZoomRatio = true
+                minZoom = zoomRange.lower
+                maxZoom = zoomRange.upper
+            } else {
+                usesZoomRatio = false
+                minZoom = 1.0f
+                maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1.0f)
+                    .coerceAtLeast(1.0f)
+            }
+        } else {
+            usesZoomRatio = false
+            minZoom = 1.0f
+            maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1.0f)
+                .coerceAtLeast(1.0f)
+        }
+        currentZoom = currentZoom.coerceIn(minZoom, maxZoom)
+    }
+
+    private fun applyZoom(builder: CaptureRequest.Builder) {
+        if (usesZoomRatio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, currentZoom.coerceIn(minZoom, maxZoom))
+            return
+        }
+        val array = activeArraySize ?: return
+        val zoom = currentZoom.coerceIn(1.0f, maxZoom)
+        val cropW = (array.width() / zoom).toInt().coerceAtLeast(1)
+        val cropH = (array.height() / zoom).toInt().coerceAtLeast(1)
+        val left = (array.width() - cropW) / 2
+        val top = (array.height() - cropH) / 2
+        builder.set(
+            CaptureRequest.SCALER_CROP_REGION,
+            Rect(left, top, left + cropW, top + cropH),
+        )
+    }
+
+    private fun applyExposure(builder: CaptureRequest.Builder) {
+        if (maxExposureIndex > minExposureIndex) {
+            builder.set(
+                CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                currentExposureIndex.coerceIn(minExposureIndex, maxExposureIndex),
+            )
+        }
+    }
+
+    private fun mapNormalizedPointToMeteringRect(
+        nx: Float,
+        ny: Float,
+        array: Rect,
+    ): Rect {
+        val sx: Float
+        val sy: Float
+        when (sensorOrientation) {
+            90 -> {
+                sx = ny
+                sy = 1f - nx
+            }
+            270 -> {
+                sx = 1f - ny
+                sy = if (isFrontCamera) 1f - nx else nx
+            }
+            180 -> {
+                sx = 1f - nx
+                sy = 1f - ny
+            }
+            else -> {
+                sx = if (isFrontCamera) 1f - nx else nx
+                sy = ny
+            }
+        }
+        val centerX = (sx.coerceIn(0f, 1f) * array.width()).toInt()
+        val centerY = (sy.coerceIn(0f, 1f) * array.height()).toInt()
+        val half = (minOf(array.width(), array.height()) * 0.08f).toInt().coerceAtLeast(32)
+        val left = (centerX - half).coerceIn(0, array.width() - 1)
+        val top = (centerY - half).coerceIn(0, array.height() - 1)
+        val right = (centerX + half).coerceIn(left + 1, array.width())
+        val bottom = (centerY + half).coerceIn(top + 1, array.height())
+        return Rect(left, top, right, bottom)
     }
 
     private fun pickBestSize(supported: List<Size>, reqW: Int, reqH: Int): Size {

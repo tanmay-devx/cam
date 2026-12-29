@@ -51,6 +51,11 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
 
   Timer? _wordTimer;
   Timer? _countdownTimer;
+  Timer? _autoCueTimer;
+  final VoicePauseDetector _voiceDetector = VoicePauseDetector();
+
+  bool _autoCueEnabled = false;
+  bool _autoCuePausedBySilence = false;
 
   late List<String> _words;
   late List<GlobalKey> _wordKeys;
@@ -101,8 +106,10 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
         widget.isRecording &&
         !_isPlaying) {
       _play();
-    } else if (oldWidget.isRecording && !widget.isRecording && _isPlaying) {
-      _pause();
+      if (_autoCueEnabled) _startAutoCuePolling();
+    } else if (oldWidget.isRecording && !widget.isRecording) {
+      _stopAutoCuePolling();
+      if (_isPlaying) _pause();
     }
   }
 
@@ -110,8 +117,65 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
   void dispose() {
     _wordTimer?.cancel();
     _countdownTimer?.cancel();
+    _stopAutoCuePolling();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _toggleAutoCue() {
+    final next = !_autoCueEnabled;
+    setState(() {
+      _autoCueEnabled = next;
+      _autoCuePausedBySilence = false;
+    });
+    if (next && widget.isRecording) {
+      _startAutoCuePolling();
+    } else {
+      _stopAutoCuePolling();
+    }
+  }
+
+  void _startAutoCuePolling() {
+    _stopAutoCuePolling();
+    _voiceDetector.reset(speaking: true);
+    const intervalMs = 180;
+    _autoCueTimer = Timer.periodic(
+      const Duration(milliseconds: intervalMs),
+      (_) async {
+        if (!mounted || !_autoCueEnabled || !widget.isRecording || _selfPaced) {
+          _stopAutoCuePolling();
+          return;
+        }
+        try {
+          final amp = await _client.getRecordingAmplitude();
+          if (!mounted) return;
+          final changed = _voiceDetector.update(amp, elapsedMs: intervalMs);
+          if (!changed) return;
+          if (_voiceDetector.isSpeaking) {
+            if (_autoCuePausedBySilence) {
+              setState(() => _autoCuePausedBySilence = false);
+              _play();
+            }
+          } else {
+            if (_isPlaying) {
+              _pause();
+              setState(() => _autoCuePausedBySilence = true);
+            }
+          }
+        } catch (_) {
+          // Stop safely on native amplitude error.
+          _stopAutoCuePolling();
+        }
+      },
+    );
+  }
+
+  void _stopAutoCuePolling() {
+    _autoCueTimer?.cancel();
+    _autoCueTimer = null;
+    if (mounted && _autoCuePausedBySilence) {
+      setState(() => _autoCuePausedBySilence = false);
+    }
   }
 
   void _rebuildWords() {
@@ -578,6 +642,20 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                       onPressed: _reset,
                     ),
                     _TinyIcon(
+                      tooltip: _autoCueEnabled
+                          ? (_autoCuePausedBySilence
+                              ? 'Voice-Pause: waiting for speech'
+                              : 'Voice-Pause Auto-Cue ON')
+                          : 'Enable Voice-Pause Auto-Cue',
+                      icon: _autoCueEnabled ? Icons.mic : Icons.mic_off,
+                      color: _autoCueEnabled
+                          ? (_autoCuePausedBySilence
+                              ? Colors.orangeAccent
+                              : const Color(0xFF4CAF50))
+                          : Colors.white70,
+                      onPressed: _toggleAutoCue,
+                    ),
+                    _TinyIcon(
                       tooltip: 'Settings',
                       icon: _showControls ? Icons.expand_less : Icons.tune,
                       onPressed: () =>
@@ -634,17 +712,25 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                     ),
                     Row(
                       children: [
-                        const Text(
-                          'Bg',
-                          style: TextStyle(color: Colors.white70, fontSize: 11),
+                        Text(
+                          'Mic ${_voiceDetector.speechThreshold}',
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 10,
+                          ),
                         ),
                         Expanded(
                           child: Slider(
-                            value: _opacity.clamp(0.45, 0.96),
-                            min: 0.45,
-                            max: 0.96,
-                            onChanged: (v) => setState(() => _opacity = v),
-                            onChangeEnd: (_) => unawaited(_persistPrefs()),
+                            value: _voiceDetector.speechThreshold
+                                .toDouble()
+                                .clamp(500, 8000),
+                            min: 500,
+                            max: 8000,
+                            onChanged: (v) {
+                              setState(() {
+                                _voiceDetector.speechThreshold = v.round();
+                              });
+                            },
                           ),
                         ),
                         _TinyIcon(

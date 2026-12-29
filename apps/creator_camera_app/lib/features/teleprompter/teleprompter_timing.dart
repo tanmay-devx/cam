@@ -64,3 +64,50 @@ double scrollSpeedToWpm(double scrollSpeed) {
   }
   return 95.0;
 }
+
+/// Pure Dart hysteresis detector for Voice-Pause Auto-Cue driven by
+/// `MediaRecorder.getMaxAmplitude()` (0..32767) during active recording.
+final class VoicePauseDetector {
+  VoicePauseDetector({
+    this.speechThreshold = 1800,
+    this.pauseDelayMs = 650,
+    this.resumeHoldMs = 120,
+  });
+
+  int speechThreshold;
+  final int pauseDelayMs;
+  final int resumeHoldMs;
+
+  bool _isSpeaking = true;
+  int _silenceMs = 0;
+  int _speechMs = 0;
+
+  bool get isSpeaking => _isSpeaking;
+
+  void reset({bool speaking = true}) {
+    _isSpeaking = speaking;
+    _silenceMs = 0;
+    _speechMs = 0;
+  }
+
+  /// Processes a single amplitude sample and returns whether speaking state changed.
+  bool update(int amplitude, {required int elapsedMs}) {
+    final dt = elapsedMs.clamp(0, 2000);
+    if (amplitude >= speechThreshold) {
+      _silenceMs = 0;
+      _speechMs += dt;
+      if (!_isSpeaking && _speechMs >= resumeHoldMs) {
+        _isSpeaking = true;
+        return true;
+      }
+    } else {
+      _speechMs = 0;
+      _silenceMs += dt;
+      if (_isSpeaking && _silenceMs >= pauseDelayMs) {
+        _isSpeaking = false;
+        return true;
+      }
+    }
+    return false;
+  }
+}

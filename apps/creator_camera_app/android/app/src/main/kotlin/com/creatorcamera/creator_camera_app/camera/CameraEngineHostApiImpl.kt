@@ -10,6 +10,7 @@ class CameraEngineHostApiImpl(
     private val controller: Camera2SessionController,
     private val mediaTools: MediaToolsController,
     private val compositor: MediaCompositor,
+    private val volumeShutterToggle: (Boolean) -> Unit,
     private val permissionRequester: ((Result<WirePermissionStatus>) -> Unit) -> Unit,
 ) : CameraEngineHostApi {
 
@@ -196,6 +197,30 @@ class CameraEngineHostApiImpl(
 
     override fun deleteScriptJson(scriptId: String): Boolean {
         return mediaTools.deleteScriptJson(scriptId)
+    }
+
+    override fun getCameraControlCapabilities(): WireCameraControlCapabilities {
+        return controller.getControlCapabilities()
+    }
+
+    override fun setZoom(zoom: Double) {
+        controller.setZoom(zoom)
+    }
+
+    override fun setExposureCompensation(index: Long) {
+        controller.setExposureCompensation(index.toInt())
+    }
+
+    override fun focusAndMeter(normalizedX: Double, normalizedY: Double) {
+        controller.focusAndMeter(normalizedX, normalizedY)
+    }
+
+    override fun getRecordingAmplitude(): Long {
+        return controller.getRecordingAmplitude().toLong()
+    }
+
+    override fun setVolumeShutterEnabled(enabled: Boolean) {
+        volumeShutterToggle(enabled)
     }
 
     private fun <T> Result<T>.mapError(code: String): Result<T> {

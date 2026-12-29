@@ -10,6 +10,8 @@ import '../gallery/gallery_screen.dart';
 import '../settings/device_capabilities_screen.dart';
 import '../teleprompter/teleprompter_overlay.dart';
 import '../teleprompter/teleprompter_scripts_screen.dart';
+import 'camera_grid_overlay.dart';
+import 'focus_reticle.dart';
 import 'freeze_frame_studio_screen.dart';
 import 'sequential_studio_screen.dart';
 
@@ -52,10 +54,21 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   Timer? _recordingTimer;
   TeleprompterScript? _activeScript;
 
+  // Phase B1 pro controls.
+  CameraControlCapabilities? _controlCaps;
+  double _zoom = 1.0;
+  double _pinchBaseZoom = 1.0;
+  int _exposureIndex = 0;
+  bool _showExposureSlider = false;
+  bool _showGrid = false;
+  bool _volumeShutterEnabled = true;
+  Offset? _focusPoint;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _client.setVolumeShutterListener(_handleVolumeShutter);
     unawaited(_bootstrap());
   }
 
@@ -63,6 +76,8 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _recordingTimer?.cancel();
+    _client.setVolumeShutterListener(null);
+    unawaited(_client.setVolumeShutterEnabled(false));
     unawaited(_client.stopPreview());
     super.dispose();
   }
@@ -72,9 +87,90 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     if (!Platform.isAndroid || _permissionDenied) return;
     if (state == AppLifecycleState.paused) {
       _stopTimer();
+      unawaited(_client.setVolumeShutterEnabled(false));
       unawaited(_client.stopPreview());
     } else if (state == AppLifecycleState.resumed && _activeCamera != null) {
       unawaited(_restartPreview());
+      unawaited(_syncVolumeShutter());
+    }
+  }
+
+  Future<void> _syncVolumeShutter() async {
+    final routeIsCurrent = mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+    await _client.setVolumeShutterEnabled(
+      _volumeShutterEnabled && routeIsCurrent,
+    );
+  }
+
+  void _handleVolumeShutter(String direction) {
+    if (!mounted || !_volumeShutterEnabled) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) {
+      return;
+    }
+    unawaited(_onShutterPressed());
+  }
+
+  Future<void> _loadControlCaps() async {
+    try {
+      final caps = await _client.getCameraControlCapabilities();
+      if (!mounted) return;
+      setState(() {
+        _controlCaps = caps;
+        _zoom = _zoom.clamp(caps.minZoom, caps.maxZoom);
+        _exposureIndex = _exposureIndex.clamp(
+          caps.minExposureIndex,
+          caps.maxExposureIndex,
+        );
+      });
+    } catch (_) {
+      // Optional pro controls; keep camera functional even if unavailable.
+    }
+  }
+
+  Future<void> _setZoom(double zoom) async {
+    final caps = _controlCaps;
+    if (caps == null) return;
+    final clamped = zoom.clamp(caps.minZoom, caps.maxZoom);
+    if ((clamped - _zoom).abs() < 0.01) return;
+    setState(() => _zoom = clamped);
+    try {
+      await _client.setZoom(clamped);
+    } catch (_) {
+      // Ignore transient preview closing errors.
+    }
+  }
+
+  Future<void> _setExposureIndex(int index) async {
+    final caps = _controlCaps;
+    if (caps == null || !caps.supportsExposureControl) return;
+    final clamped = index.clamp(caps.minExposureIndex, caps.maxExposureIndex);
+    setState(() => _exposureIndex = clamped);
+    try {
+      await _client.setExposureCompensation(clamped);
+    } catch (_) {
+      // Ignore transient preview closing errors.
+    }
+  }
+
+  Future<void> _onPreviewTapUp(
+    TapUpDetails details,
+    BoxConstraints constraints,
+  ) async {
+    final caps = _controlCaps;
+    if (caps != null &&
+        !caps.supportsFocusMetering &&
+        !caps.supportsExposureMetering) {
+      return;
+    }
+    final nx = (details.localPosition.dx / constraints.maxWidth).clamp(0.0, 1.0);
+    final ny =
+        (details.localPosition.dy / constraints.maxHeight).clamp(0.0, 1.0);
+    setState(() => _focusPoint = details.localPosition);
+    try {
+      await _client.focusAndMeter(nx, ny);
+    } catch (_) {
+      // Safe ignore if camera is switching.
     }
   }
 
@@ -126,6 +222,8 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
         ),
       );
       await _client.startPreview();
+      await _loadControlCaps();
+      await _syncVolumeShutter();
       await _refreshMediaCount();
 
       if (!mounted) return;
@@ -208,9 +306,12 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
         await _stopRecordingInternal();
       }
       _flashEnabled = false;
+      _zoom = 1.0;
+      _exposureIndex = 0;
       _activeCamera = nextCamera;
       _selectedSize = _pickInitialSize(nextCamera);
       await _client.switchCamera(nextCamera.cameraId);
+      await _loadControlCaps();
       if (mounted) setState(() {});
     } catch (error) {
       _showSnack('Camera switch failed: $error');
@@ -361,11 +462,14 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   }
 
   Future<void> _openTeleprompter() async {
+    await _client.setVolumeShutterEnabled(false);
+    if (!mounted) return;
     final selected = await Navigator.of(context).push<TeleprompterScript>(
       MaterialPageRoute<TeleprompterScript>(
         builder: (_) => const TeleprompterScriptsScreen(),
       ),
     );
+    await _syncVolumeShutter();
     if (selected != null && mounted) {
       setState(() => _activeScript = selected);
     }
@@ -373,6 +477,9 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
 
   @override
   Widget build(BuildContext context) {
+    final caps = _controlCaps;
+    final showZoomPills = caps != null && caps.maxZoom >= 2.0;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -381,9 +488,45 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
           if (defaultTargetPlatform == TargetPlatform.android &&
               !_permissionDenied &&
               _errorMessage == null)
-            const AndroidView(viewType: _previewViewType)
+            LayoutBuilder(
+              builder: (context, constraints) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => unawaited(_onPreviewTapUp(d, constraints)),
+                onScaleStart: (_) => _pinchBaseZoom = _zoom,
+                onScaleUpdate: (details) {
+                  if (details.pointerCount >= 2 && caps != null) {
+                    unawaited(_setZoom(_pinchBaseZoom * details.scale));
+                  }
+                },
+                child: const AndroidView(viewType: _previewViewType),
+              ),
+            )
           else
             _buildFallbackSurface(),
+          if (_showGrid && !_permissionDenied && _errorMessage == null)
+            const CameraGridOverlay(),
+          if (_focusPoint != null)
+            FocusReticle(
+              position: _focusPoint!,
+              onFinished: () {
+                if (mounted) setState(() => _focusPoint = null);
+              },
+            ),
+          if (_showExposureSlider &&
+              caps != null &&
+              caps.supportsExposureControl)
+            Positioned(
+              right: 12,
+              top: MediaQuery.of(context).size.height * 0.28,
+              child: _ExposureControlBar(
+                min: caps.minExposureIndex,
+                max: caps.maxExposureIndex,
+                value: _exposureIndex,
+                step: caps.exposureStep,
+                onChanged: (v) => unawaited(_setExposureIndex(v)),
+                onReset: () => unawaited(_setExposureIndex(0)),
+              ),
+            ),
           SafeArea(
             child: Column(
               children: [
@@ -405,6 +548,15 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                 ],
                 _buildTopBar(),
                 const Spacer(),
+                if (showZoomPills)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _ZoomPills(
+                      zoom: _zoom,
+                      maxZoom: caps.maxZoom,
+                      onSelect: (z) => unawaited(_setZoom(z)),
+                    ),
+                  ),
                 if (_isRecording)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -516,6 +668,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
             TextButton(
               style: compactBtnStyle,
               onPressed: () async {
+                await _client.setVolumeShutterEnabled(false);
                 await _client.stopPreview();
                 if (!mounted) return;
                 await Navigator.of(context).push(
@@ -523,7 +676,10 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                     builder: (_) => const SequentialStudioScreen(),
                   ),
                 );
-                if (mounted) await _restartPreview();
+                if (mounted) {
+                  await _restartPreview();
+                  await _syncVolumeShutter();
+                }
               },
               child: const Text(
                 'SEQ',
@@ -537,6 +693,7 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
             TextButton(
               style: compactBtnStyle,
               onPressed: () async {
+                await _client.setVolumeShutterEnabled(false);
                 await _client.stopPreview();
                 if (!mounted) return;
                 await Navigator.of(context).push(
@@ -544,7 +701,10 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                     builder: (_) => const FreezeFrameStudioScreen(),
                   ),
                 );
-                if (mounted) await _restartPreview();
+                if (mounted) {
+                  await _restartPreview();
+                  await _syncVolumeShutter();
+                }
               },
               child: const Text(
                 'FRZ',
@@ -554,6 +714,45 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                   fontWeight: FontWeight.bold,
                 ),
               ),
+            ),
+            IconButton(
+              tooltip: 'Rule-of-thirds grid',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.grid_3x3,
+                size: 20,
+                color: _showGrid ? Colors.amber : Colors.white,
+              ),
+              onPressed: () => setState(() => _showGrid = !_showGrid),
+            ),
+            IconButton(
+              tooltip: 'Exposure (EV)',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.exposure,
+                size: 20,
+                color: (_showExposureSlider || _exposureIndex != 0)
+                    ? Colors.amber
+                    : Colors.white,
+              ),
+              onPressed: () => setState(
+                () => _showExposureSlider = !_showExposureSlider,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Volume-button shutter',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                _volumeShutterEnabled ? Icons.volume_up : Icons.volume_off,
+                size: 20,
+                color: _volumeShutterEnabled ? Colors.amber : Colors.white54,
+              ),
+              onPressed: () {
+                setState(
+                  () => _volumeShutterEnabled = !_volumeShutterEnabled,
+                );
+                unawaited(_syncVolumeShutter());
+              },
             ),
             IconButton(
               tooltip: 'Teleprompter',
@@ -570,11 +769,14 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
               visualDensity: VisualDensity.compact,
               icon: const Icon(Icons.tune, size: 20, color: Colors.white),
               onPressed: () async {
+                await _client.setVolumeShutterEnabled(false);
+                if (!mounted) return;
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const DeviceCapabilitiesScreen(),
                   ),
                 );
+                await _syncVolumeShutter();
               },
             ),
           ],
@@ -626,12 +828,15 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                 count: _mediaCount,
                 lastPath: _lastMediaPath,
                 onTap: () async {
+                  await _client.setVolumeShutterEnabled(false);
+                  if (!mounted) return;
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const GalleryScreen(),
                     ),
                   );
                   await _refreshMediaCount();
+                  await _syncVolumeShutter();
                 },
               ),
               _ShutterButton(
@@ -785,6 +990,138 @@ class _GalleryShortcut extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ZoomPills extends StatelessWidget {
+  const _ZoomPills({
+    required this.zoom,
+    required this.maxZoom,
+    required this.onSelect,
+  });
+
+  final double zoom;
+  final double maxZoom;
+  final ValueChanged<double> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTwoX = zoom >= 1.8;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _pill('1×', !isTwoX, () => onSelect(1.0)),
+          if (maxZoom >= 2.0) ...[
+            const SizedBox(width: 6),
+            _pill('2×', isTwoX, () => onSelect(2.0)),
+          ],
+          const SizedBox(width: 8),
+          Text(
+            '${zoom.toStringAsFixed(1)}×',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(String label, bool selected, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFFFFB300) : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.black : Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExposureControlBar extends StatelessWidget {
+  const _ExposureControlBar({
+    required this.min,
+    required this.max,
+    required this.value,
+    required this.step,
+    required this.onChanged,
+    required this.onReset,
+  });
+
+  final int min;
+  final int max;
+  final int value;
+  final double step;
+  final ValueChanged<int> onChanged;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final ev = value * step;
+    final evLabel = '${ev >= 0 ? '+' : ''}${ev.toStringAsFixed(1)}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            onTap: onReset,
+            child: Text(
+              evLabel,
+              style: const TextStyle(
+                color: Color(0xFFFFB300),
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 150,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: Slider(
+                value: value.toDouble().clamp(min.toDouble(), max.toDouble()),
+                min: min.toDouble(),
+                max: max.toDouble(),
+                divisions: (max - min).clamp(1, 60),
+                onChanged: (v) => onChanged(v.round()),
+              ),
+            ),
+          ),
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: 'Reset EV',
+            icon: const Icon(Icons.replay, color: Colors.white70, size: 15),
+            onPressed: onReset,
+          ),
+        ],
       ),
     );
   }

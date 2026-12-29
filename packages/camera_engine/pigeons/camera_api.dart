@@ -263,6 +263,28 @@ class WireFreezeFrameExportRequest {
   int outputHeight;
 }
 
+class WireCameraControlCapabilities {
+  WireCameraControlCapabilities({
+    required this.minZoom,
+    required this.maxZoom,
+    required this.usesZoomRatio,
+    required this.minExposureIndex,
+    required this.maxExposureIndex,
+    required this.exposureStep,
+    required this.supportsFocusMetering,
+    required this.supportsExposureMetering,
+  });
+
+  double minZoom;
+  double maxZoom;
+  bool usesZoomRatio;
+  int minExposureIndex;
+  int maxExposureIndex;
+  double exposureStep;
+  bool supportsFocusMetering;
+  bool supportsExposureMetering;
+}
+
 @HostApi()
 abstract class CameraEngineHostApi {
   /// Queries real hardware camera capabilities. Never returns fake support.
@@ -355,4 +377,28 @@ abstract class CameraEngineHostApi {
 
   /// Deletes a saved Teleprompter script JSON document.
   bool deleteScriptJson(String scriptId);
+
+  /// Returns real zoom, exposure, and AF/AE metering ranges for the active camera.
+  WireCameraControlCapabilities getCameraControlCapabilities();
+
+  /// Applies zoom clamped to the active camera's supported range.
+  void setZoom(double zoom);
+
+  /// Applies AE exposure compensation index clamped to supported range.
+  void setExposureCompensation(int index);
+
+  /// Triggers tap-to-focus & AE metering at normalized preview coordinates (0..1).
+  void focusAndMeter(double normalizedX, double normalizedY);
+
+  /// Returns current MediaRecorder max amplitude while recording (0 otherwise).
+  int getRecordingAmplitude();
+
+  /// Enables/disables hardware volume-key shutter interception for the active camera screen.
+  void setVolumeShutterEnabled(bool enabled);
+}
+
+@FlutterApi()
+abstract class CameraHardwareEventsApi {
+  /// Invoked when hardware volume up/down is pressed while shutter mode is enabled.
+  void onVolumeShutterPressed(String direction);
 }
