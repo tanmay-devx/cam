@@ -1,0 +1,12 @@
+name: project_model
+description: Pure Dart unified media project format for Creator Camera.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+resolution: workspace
+
+dev_dependencies:
+  test: ^1.30.0

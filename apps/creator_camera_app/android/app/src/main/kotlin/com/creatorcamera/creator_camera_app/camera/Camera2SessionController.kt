@@ -1,0 +1,658 @@
+package com.creatorcamera.creator_camera_app.camera
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.TotalCaptureResult
+import android.media.ImageReader
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.util.Range
+import android.util.Size
+import android.view.Surface
+import android.view.TextureView
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Real Android Camera2 session controller supporting:
+ * - Live preview into a [TextureView] SurfaceTexture
+ * - Front/rear camera switching
+ * - JPEG photo capture via [ImageReader]
+ * - H.264/AAC MP4 video recording via [MediaRecorder]
+ * - Torch/flash toggle
+ * - Safe lifecycle cleanup with zero leaked handles
+ */
+class Camera2SessionController(private val context: Context) {
+
+    private val cameraManager: CameraManager =
+        context.applicationContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+
+    private var backgroundThread: HandlerThread? = null
+    private var backgroundHandler: Handler? = null
+
+    private var textureView: TextureView? = null
+    private var cameraDevice: CameraDevice? = null
+    private var captureSession: CameraCaptureSession? = null
+    private var previewRequestBuilder: CaptureRequest.Builder? = null
+    private var imageReader: ImageReader? = null
+    private var mediaRecorder: MediaRecorder? = null
+
+    private var currentCameraId: String = "0"
+    private var targetSize: Size = Size(1920, 1080)
+    private var targetFps: Int = 30
+    private var flashEnabled: Boolean = false
+    private var sensorOrientation: Int = 90
+    private var isFrontCamera: Boolean = false
+    private var hasFlash: Boolean = false
+
+    private var isRecording: Boolean = false
+    private var recordingStartRealtimeMs: Long = 0L
+    private var currentRecordingPath: String? = null
+
+    private var pendingStartCallback: ((Result<Unit>) -> Unit)? = null
+    private var pendingPhotoCallback: ((Result<String>) -> Unit)? = null
+    private var pendingPhotoFile: File? = null
+
+    private val mediaRootDir: File by lazy {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        File(base, "CreatorCamera").apply { mkdirs() }
+    }
+
+    private fun ensureBackgroundThread() {
+        if (backgroundThread == null) {
+            backgroundThread = HandlerThread("CameraBackground").also { it.start() }
+            backgroundHandler = Handler(backgroundThread!!.looper)
+        }
+    }
+
+    private fun stopBackgroundThread() {
+        backgroundThread?.quitSafely()
+        try {
+            backgroundThread?.join(1500)
+        } catch (_: InterruptedException) {
+            // Ignored during teardown.
+        } finally {
+            backgroundThread = null
+            backgroundHandler = null
+        }
+    }
+
+    fun attachTextureView(view: TextureView) {
+        textureView = view
+        view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(
+                surface: SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) {
+                configurePreviewTransform(width, height)
+                val cb = pendingStartCallback
+                if (cb != null) {
+                    pendingStartCallback = null
+                    openAndStartPreview(cb)
+                }
+            }
+
+            override fun onSurfaceTextureSizeChanged(
+                surface: SurfaceTexture,
+                width: Int,
+                height: Int,
+            ) {
+                configurePreviewTransform(width, height)
+            }
+
+            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                stopPreviewInternal()
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+        }
+    }
+
+    fun detachTextureView(view: TextureView) {
+        if (textureView === view) {
+            stopPreviewInternal()
+            textureView = null
+        }
+    }
+
+    fun initialize(
+        cameraId: String,
+        width: Int,
+        height: Int,
+        fps: Int,
+        callback: (Result<Unit>) -> Unit,
+    ) {
+        currentCameraId = cameraId
+        targetFps = fps.coerceAtLeast(15)
+        loadCameraMetadata(cameraId, width, height)
+        ensureBackgroundThread()
+        callback(Result.success(Unit))
+    }
+
+    fun startPreview(callback: (Result<Unit>) -> Unit) {
+        ensureBackgroundThread()
+        val view = textureView
+        if (view == null || !view.isAvailable) {
+            pendingStartCallback = callback
+            return
+        }
+        openAndStartPreview(callback)
+    }
+
+    fun stopPreview() {
+        pendingStartCallback = null
+        stopPreviewInternal()
+    }
+
+    fun switchCamera(cameraId: String, callback: (Result<Unit>) -> Unit) {
+        ensureBackgroundThread()
+        if (isRecording) {
+            stopRecordingInternal()
+        }
+        closeCameraObjects()
+        currentCameraId = cameraId
+        loadCameraMetadata(cameraId, targetSize.width, targetSize.height)
+        startPreview(callback)
+    }
+
+    fun setFlashEnabled(enabled: Boolean) {
+        flashEnabled = enabled && hasFlash
+        val builder = previewRequestBuilder ?: return
+        val session = captureSession ?: return
+        try {
+            applyFlashMode(builder)
+            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+        } catch (_: Exception) {
+            // Device may reject repeating request if closing.
+        }
+    }
+
+    fun capturePhoto(callback: (Result<String>) -> Unit) {
+        val device = cameraDevice
+        val session = captureSession
+        val reader = imageReader
+        if (device == null || session == null || reader == null) {
+            callback(Result.failure(IllegalStateException("Camera preview is not active.")))
+            return
+        }
+        if (pendingPhotoCallback != null) {
+            callback(Result.failure(IllegalStateException("A photo capture is already in progress.")))
+            return
+        }
+
+        val photoFile = createOutputFile(isVideo = false)
+        pendingPhotoFile = photoFile
+        pendingPhotoCallback = callback
+
+        try {
+            val captureBuilder =
+                device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                    addTarget(reader.surface)
+                    set(
+                        CaptureRequest.CONTROL_AF_MODE,
+                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+                    )
+                    set(CaptureRequest.JPEG_ORIENTATION, computeJpegOrientation())
+                    if (hasFlash) {
+                        set(
+                            CaptureRequest.FLASH_MODE,
+                            if (flashEnabled) CaptureRequest.FLASH_MODE_TORCH
+                            else CaptureRequest.FLASH_MODE_OFF,
+                        )
+                    }
+                }
+
+            session.capture(
+                captureBuilder.build(),
+                object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        result: TotalCaptureResult,
+                    ) {
+                        // ImageReader callback delivers the JPEG bytes and resolves pendingPhotoCallback.
+                    }
+                },
+                backgroundHandler,
+            )
+        } catch (e: Exception) {
+            pendingPhotoCallback = null
+            pendingPhotoFile = null
+            callback(Result.failure(e))
+        }
+    }
+
+    fun startRecording(callback: (Result<String>) -> Unit) {
+        if (isRecording) {
+            callback(Result.failure(IllegalStateException("Recording is already active.")))
+            return
+        }
+        val device = cameraDevice
+        val view = textureView
+        val surfaceTexture = view?.surfaceTexture
+        if (device == null || view == null || surfaceTexture == null) {
+            callback(Result.failure(IllegalStateException("Camera preview is not active.")))
+            return
+        }
+
+        closeCaptureSession()
+        val outputFile = createOutputFile(isVideo = true)
+        currentRecordingPath = outputFile.absolutePath
+
+        try {
+            val recorder = createMediaRecorder(outputFile)
+            mediaRecorder = recorder
+
+            surfaceTexture.setDefaultBufferSize(targetSize.width, targetSize.height)
+            val previewSurface = Surface(surfaceTexture)
+            val recorderSurface = recorder.surface
+
+            val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                addTarget(previewSurface)
+                addTarget(recorderSurface)
+                set(
+                    CaptureRequest.CONTROL_AF_MODE,
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO,
+                )
+                set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
+                applyFlashMode(this)
+            }
+            previewRequestBuilder = builder
+
+            @Suppress("DEPRECATION")
+            device.createCaptureSession(
+                listOf(previewSurface, recorderSurface),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        captureSession = session
+                        try {
+                            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+                            recorder.start()
+                            isRecording = true
+                            recordingStartRealtimeMs = SystemClock.elapsedRealtime()
+                            callback(Result.success(outputFile.absolutePath))
+                        } catch (e: Exception) {
+                            releaseRecorder()
+                            callback(Result.failure(e))
+                        }
+                    }
+
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        releaseRecorder()
+                        callback(
+                            Result.failure(
+                                IllegalStateException("Failed to configure video recording session."),
+                            ),
+                        )
+                    }
+                },
+                backgroundHandler,
+            )
+        } catch (e: Exception) {
+            releaseRecorder()
+            callback(Result.failure(e))
+        }
+    }
+
+    fun stopRecording(callback: (Result<String>) -> Unit) {
+        if (!isRecording) {
+            callback(Result.failure(IllegalStateException("No active recording.")))
+            return
+        }
+        val path = stopRecordingInternal()
+        if (cameraDevice != null && textureView?.isAvailable == true) {
+            createPreviewSession { _ -> }
+        }
+        if (path != null) {
+            callback(Result.success(path))
+        } else {
+            callback(Result.failure(IllegalStateException("Recording stopped without output file.")))
+        }
+    }
+
+    fun getRecordingStatus(): Triple<Boolean, Long, String?> {
+        val elapsed = if (isRecording) {
+            (SystemClock.elapsedRealtime() - recordingStartRealtimeMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        return Triple(isRecording, elapsed, currentRecordingPath)
+    }
+
+    fun listCapturedMedia(): List<Triple<String, Boolean, Pair<Long, Long>>> {
+        val files = mediaRootDir.listFiles().orEmpty()
+            .filter { it.isFile && (it.extension.equals("jpg", true) || it.extension.equals("mp4", true)) }
+            .sortedByDescending { it.lastModified() }
+
+        return files.map { file ->
+            val isVideo = file.extension.equals("mp4", true)
+            Triple(file.absolutePath, isVideo, file.lastModified() to file.length())
+        }
+    }
+
+    fun releaseAll() {
+        stopPreviewInternal()
+        stopBackgroundThread()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openAndStartPreview(callback: (Result<Unit>) -> Unit) {
+        closeCameraObjects()
+        ensureBackgroundThread()
+
+        try {
+            cameraManager.openCamera(
+                currentCameraId,
+                object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        cameraDevice = camera
+                        createPreviewSession(callback)
+                    }
+
+                    override fun onDisconnected(camera: CameraDevice) {
+                        camera.close()
+                        if (cameraDevice === camera) {
+                            cameraDevice = null
+                        }
+                    }
+
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        camera.close()
+                        if (cameraDevice === camera) {
+                            cameraDevice = null
+                        }
+                        callback(
+                            Result.failure(
+                                IllegalStateException("CameraDevice error code: $error"),
+                            ),
+                        )
+                    }
+                },
+                backgroundHandler,
+            )
+        } catch (e: Exception) {
+            callback(Result.failure(e))
+        }
+    }
+
+    private fun createPreviewSession(callback: (Result<Unit>) -> Unit) {
+        val device = cameraDevice ?: run {
+            callback(Result.failure(IllegalStateException("CameraDevice is null.")))
+            return
+        }
+        val view = textureView ?: run {
+            callback(Result.failure(IllegalStateException("TextureView is not attached.")))
+            return
+        }
+        val surfaceTexture = view.surfaceTexture ?: run {
+            callback(Result.failure(IllegalStateException("SurfaceTexture is unavailable.")))
+            return
+        }
+
+        surfaceTexture.setDefaultBufferSize(targetSize.width, targetSize.height)
+        val previewSurface = Surface(surfaceTexture)
+
+        val reader = ImageReader.newInstance(
+            targetSize.width,
+            targetSize.height,
+            ImageFormat.JPEG,
+            2,
+        ).apply {
+            setOnImageAvailableListener({ r ->
+                val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                val cb = pendingPhotoCallback
+                val file = pendingPhotoFile
+                pendingPhotoCallback = null
+                pendingPhotoFile = null
+                try {
+                    val buffer = image.planes[0].buffer
+                    val bytes = ByteArray(buffer.remaining())
+                    buffer.get(bytes)
+                    if (file != null) {
+                        FileOutputStream(file).use { it.write(bytes) }
+                        cb?.invoke(Result.success(file.absolutePath))
+                    } else {
+                        cb?.invoke(Result.failure(IllegalStateException("Photo target file missing.")))
+                    }
+                } catch (e: Exception) {
+                    cb?.invoke(Result.failure(e))
+                } finally {
+                    image.close()
+                }
+            }, backgroundHandler)
+        }
+        imageReader?.close()
+        imageReader = reader
+
+        val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
+            addTarget(previewSurface)
+            set(
+                CaptureRequest.CONTROL_AF_MODE,
+                CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+            )
+            set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selectFpsRange(targetFps))
+            applyFlashMode(this)
+        }
+        previewRequestBuilder = builder
+
+        @Suppress("DEPRECATION")
+        device.createCaptureSession(
+            listOf(previewSurface, reader.surface),
+            object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(session: CameraCaptureSession) {
+                    captureSession = session
+                    try {
+                        session.setRepeatingRequest(builder.build(), null, backgroundHandler)
+                        view.post { configurePreviewTransform(view.width, view.height) }
+                        callback(Result.success(Unit))
+                    } catch (e: Exception) {
+                        callback(Result.failure(e))
+                    }
+                }
+
+                override fun onConfigureFailed(session: CameraCaptureSession) {
+                    callback(
+                        Result.failure(
+                            IllegalStateException("CameraCaptureSession configuration failed."),
+                        ),
+                    )
+                }
+            },
+            backgroundHandler,
+        )
+    }
+
+    private fun stopPreviewInternal() {
+        if (isRecording) {
+            stopRecordingInternal()
+        }
+        closeCameraObjects()
+    }
+
+    private fun stopRecordingInternal(): String? {
+        val outputPath = currentRecordingPath
+        isRecording = false
+        try {
+            captureSession?.stopRepeating()
+        } catch (_: Exception) {
+            // Safe teardown.
+        }
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Exception) {
+            // Ignore short/empty stop failures.
+        } finally {
+            releaseRecorder()
+            closeCaptureSession()
+        }
+        return outputPath
+    }
+
+    private fun releaseRecorder() {
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (_: Exception) {
+            // Safe teardown.
+        } finally {
+            mediaRecorder = null
+        }
+    }
+
+    private fun closeCaptureSession() {
+        try {
+            captureSession?.close()
+        } catch (_: Exception) {
+            // Safe teardown.
+        } finally {
+            captureSession = null
+        }
+    }
+
+    private fun closeCameraObjects() {
+        closeCaptureSession()
+        try {
+            cameraDevice?.close()
+        } catch (_: Exception) {
+            // Safe teardown.
+        } finally {
+            cameraDevice = null
+        }
+        try {
+            imageReader?.close()
+        } catch (_: Exception) {
+            // Safe teardown.
+        } finally {
+            imageReader = null
+        }
+        previewRequestBuilder = null
+    }
+
+    private fun createMediaRecorder(outputFile: File): MediaRecorder {
+        val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(context)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+
+        return recorder.apply {
+            setAudioSource(MediaRecorder.AudioSource.MIC)
+            setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            setOutputFile(outputFile.absolutePath)
+            setVideoEncodingBitRate(8_000_000)
+            setVideoFrameRate(targetFps)
+            setVideoSize(targetSize.width, targetSize.height)
+            setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            setAudioEncodingBitRate(128_000)
+            setAudioSamplingRate(44_100)
+            setOrientationHint(computeJpegOrientation())
+            prepare()
+        }
+    }
+
+    private fun loadCameraMetadata(cameraId: String, requestedWidth: Int, requestedHeight: Int) {
+        val chars = cameraManager.getCameraCharacteristics(cameraId)
+        sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+        isFrontCamera =
+            chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
+
+        val streamMap = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val supported = streamMap?.getOutputSizes(SurfaceTexture::class.java).orEmpty().toList()
+            .filterNotNull()
+        targetSize = pickBestSize(supported, requestedWidth, requestedHeight)
+    }
+
+    private fun pickBestSize(supported: List<Size>, reqW: Int, reqH: Int): Size {
+        if (supported.isEmpty()) return Size(1280, 720)
+        val exact = supported.firstOrNull { it.width == reqW && it.height == reqH }
+        if (exact != null) return exact
+        return supported
+            .filter { it.width <= 1920 && it.height <= 1080 }
+            .maxByOrNull { it.width * it.height }
+            ?: supported.minByOrNull { kotlin.math.abs(it.width * it.height - reqW * reqH) }
+            ?: supported.first()
+    }
+
+    private fun selectFpsRange(desiredFps: Int): Range<Int> {
+        return try {
+            val chars = cameraManager.getCameraCharacteristics(currentCameraId)
+            val ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?: return Range(desiredFps, desiredFps)
+            ranges.firstOrNull { it.lower == desiredFps && it.upper == desiredFps }
+                ?: ranges.firstOrNull { it.upper == desiredFps }
+                ?: ranges.maxByOrNull { it.upper }
+                ?: Range(desiredFps, desiredFps)
+        } catch (_: Exception) {
+            Range(desiredFps, desiredFps)
+        }
+    }
+
+    private fun applyFlashMode(builder: CaptureRequest.Builder) {
+        if (!hasFlash) {
+            builder.set(CaptureRequest.FLASH_MODE, CaptureRequest.FLASH_MODE_OFF)
+            return
+        }
+        builder.set(
+            CaptureRequest.FLASH_MODE,
+            if (flashEnabled) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,
+        )
+    }
+
+    private fun computeJpegOrientation(): Int {
+        return if (isFrontCamera) {
+            (sensorOrientation + 0) % 360
+        } else {
+            (sensorOrientation + 0) % 360
+        }
+    }
+
+    private fun configurePreviewTransform(viewWidth: Int, viewHeight: Int) {
+        val view = textureView ?: return
+        if (viewWidth == 0 || viewHeight == 0) return
+
+        val matrix = Matrix()
+        val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
+        val bufferRect = RectF(0f, 0f, targetSize.height.toFloat(), targetSize.width.toFloat())
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+
+        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+
+        val scale = maxOf(
+            viewHeight.toFloat() / targetSize.width.toFloat(),
+            viewWidth.toFloat() / targetSize.height.toFloat(),
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        view.setTransform(matrix)
+    }
+
+    private fun createOutputFile(isVideo: Boolean): File {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val ext = if (isVideo) "mp4" else "jpg"
+        val prefix = if (isVideo) "VID" else "IMG"
+        return File(mediaRootDir, "${prefix}_$stamp.$ext")
+    }
+}

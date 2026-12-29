@@ -1,0 +1,19 @@
+name: camera_engine
+description: Reusable native camera plugin interface for Creator Camera (Pigeon + Kotlin + Swift).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+  flutter: '>=3.24.0'
+
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  pigeon: ^27.3.1

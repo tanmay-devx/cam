@@ -1,0 +1,12 @@
+name: creator_camera_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+workspace:
+  - apps/creator_camera_app
+  - packages/project_model
+  - packages/camera_engine
+  - packages/media_pipeline
+  - packages/local_storage
