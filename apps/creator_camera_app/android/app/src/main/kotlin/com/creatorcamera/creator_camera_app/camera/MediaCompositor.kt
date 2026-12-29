@@ -68,9 +68,7 @@ class MediaCompositor(private val context: Context) {
             return
         }
 
-        val primaryFile = File(request.primaryPath)
-        val secondaryFile = File(request.secondaryPath)
-        if (!primaryFile.exists() || !secondaryFile.exists()) {
+        if (!existsPath(request.primaryPath) || !existsPath(request.secondaryPath)) {
             callback(
                 Result.failure(
                     IllegalArgumentException("Primary or secondary video file does not exist."),
@@ -80,96 +78,146 @@ class MediaCompositor(private val context: Context) {
         }
 
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val outFile = File(mediaRootDir, "EXPORT_PIP_$stamp.mp4")
+        val prefix = if (request.isSplitScreen) "EXPORT_SPLIT" else "EXPORT_PIP"
+        val outFile = File(mediaRootDir, "${prefix}_$stamp.mp4")
 
-        val outW = request.outputWidth.toInt().coerceAtLeast(360)
-        val outH = request.outputHeight.toInt().coerceAtLeast(640)
+        val outW = (request.outputWidth.toInt().coerceAtLeast(360)) and 1.inv()
+        val outH = (request.outputHeight.toInt().coerceAtLeast(640)) and 1.inv()
 
         val removePrimaryAudio = request.audioMix == WireAudioMixMode.SECONDARY_ONLY
         val removeSecondaryAudio = request.audioMix == WireAudioMixMode.PRIMARY_ONLY
 
-        val primaryItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(primaryFile)))
-            .setRemoveAudio(removePrimaryAudio)
-            .setEffects(
-                Effects(
-                    emptyList(),
-                    listOf(
-                        Presentation.createForWidthAndHeight(
-                            outW,
-                            outH,
-                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+        val composition = if (request.isSplitScreen) {
+            val halfH = ((outH / 2).coerceAtLeast(240)) and 1.inv()
+            val topItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(request.primaryPath)))
+                .setRemoveAudio(removePrimaryAudio)
+                .setEffects(
+                    Effects(
+                        emptyList(),
+                        listOf(
+                            Presentation.createForWidthAndHeight(
+                                outW,
+                                halfH,
+                                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                            ),
                         ),
                     ),
-                ),
-            )
-            .build()
-
-        val overlayEffects = if (request.isCircle) {
-            val sq = minOf(outW, outH)
-            listOf(
-                Presentation.createForWidthAndHeight(
-                    sq,
-                    sq,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                ),
-                CircleMaskEffect(),
-            )
-        } else {
-            listOf(
-                Presentation.createForWidthAndHeight(
-                    outW,
-                    outH,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                ),
-            )
-        }
-
-        val secondaryItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(secondaryFile)))
-            .setRemoveAudio(removeSecondaryAudio)
-            .setEffects(Effects(emptyList(), overlayEffects))
-            .build()
-
-        // In Media3 Composition, index 0 is composited ON TOP of index 1.
-        // Put the front PiP overlay at index 0 and the full-screen rear video at index 1.
-        val overlaySequence = EditedMediaItemSequence.Builder(secondaryItem).build()
-        val backgroundSequence = EditedMediaItemSequence.Builder(primaryItem).build()
-
-        // Convert normalized top-left (0..1) into Media3 NDC (-1..1).
-        val overlayScale = request.scale.toFloat().coerceIn(0.15f, 0.65f)
-        val centerNormX = request.normalizedX.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
-        val centerNormY = request.normalizedY.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
-        val maxOffset = (1f - overlayScale).coerceAtLeast(0f)
-        val ndcX = (centerNormX * 2f - 1f).coerceIn(-maxOffset, maxOffset)
-        val ndcY = (1f - centerNormY * 2f).coerceIn(-maxOffset, maxOffset)
-
-        val compositorSettings = object : VideoCompositorSettings {
-            override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
-
-            override fun getOverlaySettings(
-                inputId: Int,
-                presentationTimeUs: Long,
-            ): OverlaySettings {
-                return if (inputId == 0) {
-                    // Front PiP overlay (top layer)
-                    object : OverlaySettings {
-                        override fun getScale() = android.util.Pair(overlayScale, overlayScale)
-                        override fun getBackgroundFrameAnchor() = android.util.Pair(ndcX, ndcY)
-                        override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
-                    }
-                } else {
-                    // Rear background video (bottom layer, full frame)
-                    object : OverlaySettings {
+                )
+                .build()
+            val bottomItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(request.secondaryPath)))
+                .setRemoveAudio(removeSecondaryAudio)
+                .setEffects(
+                    Effects(
+                        emptyList(),
+                        listOf(
+                            Presentation.createForWidthAndHeight(
+                                outW,
+                                halfH,
+                                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                            ),
+                        ),
+                    ),
+                )
+                .build()
+            val topSeq = EditedMediaItemSequence.Builder(topItem).build()
+            val bottomSeq = EditedMediaItemSequence.Builder(bottomItem).build()
+            val splitSettings = object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+                override fun getOverlaySettings(
+                    inputId: Int,
+                    presentationTimeUs: Long,
+                ): OverlaySettings {
+                    val yAnchor = if (inputId == 0) 0.5f else -0.5f
+                    return object : OverlaySettings {
                         override fun getScale() = android.util.Pair(1f, 1f)
-                        override fun getBackgroundFrameAnchor() = android.util.Pair(0f, 0f)
+                        override fun getBackgroundFrameAnchor() = android.util.Pair(0f, yAnchor)
                         override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
                     }
                 }
             }
-        }
+            Composition.Builder(topSeq, bottomSeq)
+                .setVideoCompositorSettings(splitSettings)
+                .build()
+        } else {
+            val primaryItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(request.primaryPath)))
+                .setRemoveAudio(removePrimaryAudio)
+                .setEffects(
+                    Effects(
+                        emptyList(),
+                        listOf(
+                            Presentation.createForWidthAndHeight(
+                                outW,
+                                outH,
+                                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                            ),
+                        ),
+                    ),
+                )
+                .build()
 
-        val composition = Composition.Builder(overlaySequence, backgroundSequence)
-            .setVideoCompositorSettings(compositorSettings)
-            .build()
+            val overlayEffects = if (request.isCircle) {
+                val sq = minOf(outW, outH)
+                listOf(
+                    Presentation.createForWidthAndHeight(
+                        sq,
+                        sq,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                    ),
+                    CircleMaskEffect(),
+                )
+            } else {
+                listOf(
+                    Presentation.createForWidthAndHeight(
+                        outW,
+                        outH,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                    ),
+                )
+            }
+
+            val secondaryItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(request.secondaryPath)))
+                .setRemoveAudio(removeSecondaryAudio)
+                .setEffects(Effects(emptyList(), overlayEffects))
+                .build()
+
+            // In Media3 Composition, index 0 is composited ON TOP of index 1.
+            val overlaySequence = EditedMediaItemSequence.Builder(secondaryItem).build()
+            val backgroundSequence = EditedMediaItemSequence.Builder(primaryItem).build()
+
+            val overlayScale = request.scale.toFloat().coerceIn(0.15f, 0.65f)
+            val centerNormX = request.normalizedX.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+            val centerNormY = request.normalizedY.toFloat().coerceIn(0f, 1f) + overlayScale / 2f
+            val maxOffset = (1f - overlayScale).coerceAtLeast(0f)
+            val ndcX = (centerNormX * 2f - 1f).coerceIn(-maxOffset, maxOffset)
+            val ndcY = (1f - centerNormY * 2f).coerceIn(-maxOffset, maxOffset)
+
+            val compositorSettings = object : VideoCompositorSettings {
+                override fun getOutputSize(inputSizes: List<Size>): Size = Size(outW, outH)
+
+                override fun getOverlaySettings(
+                    inputId: Int,
+                    presentationTimeUs: Long,
+                ): OverlaySettings {
+                    return if (inputId == 0) {
+                        object : OverlaySettings {
+                            override fun getScale() = android.util.Pair(overlayScale, overlayScale)
+                            override fun getBackgroundFrameAnchor() = android.util.Pair(ndcX, ndcY)
+                            override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                        }
+                    } else {
+                        object : OverlaySettings {
+                            override fun getScale() = android.util.Pair(1f, 1f)
+                            override fun getBackgroundFrameAnchor() = android.util.Pair(0f, 0f)
+                            override fun getOverlayFrameAnchor() = android.util.Pair(0f, 0f)
+                        }
+                    }
+                }
+            }
+
+            Composition.Builder(overlaySequence, backgroundSequence)
+                .setVideoCompositorSettings(compositorSettings)
+                .build()
+        }
 
         mainHandler.post {
             isExporting = true
@@ -201,7 +249,8 @@ class MediaCompositor(private val context: Context) {
                         ) {
                             stopProgressPolling()
                             isExporting = false
-                            lastError = exportException.message ?: "Export failed"
+                            lastError = "${exportException.errorCodeName}: ${exportException.message ?: "Export failed"}"
+                            Log.e("MediaCompositor", "Export failed: $lastError", exportException)
                             activeTransformer = null
                             if (!resolved) {
                                 resolved = true
@@ -379,6 +428,105 @@ class MediaCompositor(private val context: Context) {
             startProgressPolling(transformer)
         }
     }
+
+    /**
+     * Concatenates multiple recorded camera-flip video segments sequentially into
+     * one normalized H.264/AAC MP4 and publishes it to Movies/CreatorCamera/.
+     */
+    fun concatVideoSegments(
+        segmentPaths: List<String>,
+        callback: (Result<String>) -> Unit,
+    ) {
+        if (isExporting) {
+            callback(Result.failure(IllegalStateException("An export is already in progress.")))
+            return
+        }
+        val valid = segmentPaths.filter(::existsPath)
+        if (valid.isEmpty()) {
+            callback(Result.failure(IllegalArgumentException("No valid video segments to join.")))
+            return
+        }
+        if (valid.size == 1) {
+            callback(Result.success(valid.first()))
+            return
+        }
+
+        val outW = 720
+        val outH = 1280
+        val items = valid.map { path ->
+            EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(path)))
+                .setEffects(
+                    Effects(
+                        emptyList(),
+                        listOf(
+                            Presentation.createForWidthAndHeight(
+                                outW,
+                                outH,
+                                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                            ),
+                        ),
+                    ),
+                )
+                .build()
+        }
+
+        val sequence = EditedMediaItemSequence.Builder(items).build()
+        val composition = Composition.Builder(sequence).build()
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outFile = File(mediaRootDir, "EXPORT_FLIP_$stamp.mp4")
+
+        mainHandler.post {
+            isExporting = true
+            progress = 0.0
+            outputPath = outFile.absolutePath
+            lastError = null
+
+            var resolved = false
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .addListener(
+                    object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            stopProgressPolling()
+                            isExporting = false
+                            progress = 1.0
+                            activeTransformer = null
+                            Thread { publishVideoToGallery(outFile) }.start()
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.success(outFile.absolutePath))
+                            }
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            stopProgressPolling()
+                            isExporting = false
+                            lastError = exportException.message ?: "Concatenation failed"
+                            activeTransformer = null
+                            if (!resolved) {
+                                resolved = true
+                                callback(Result.failure(exportException))
+                            }
+                        }
+                    },
+                )
+                .build()
+
+            activeTransformer = transformer
+            transformer.start(composition, outFile.absolutePath)
+            startProgressPolling(transformer)
+        }
+    }
+
+    private fun resolveUri(path: String): Uri =
+        if (path.startsWith("content://")) Uri.parse(path) else Uri.fromFile(File(path))
+
+    private fun existsPath(path: String): Boolean =
+        path.startsWith("content://") || File(path).exists()
 
     private fun readDurationMs(videoFile: File): Long {
         val retriever = MediaMetadataRetriever()

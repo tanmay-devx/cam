@@ -784,6 +784,7 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
   var normalizedY: Double
   var scale: Double
   var isCircle: Bool
+  var isSplitScreen: Bool
   var audioMix: WireAudioMixMode
   var outputWidth: Int64
   var outputHeight: Int64
@@ -797,9 +798,10 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
     let normalizedY = pigeonVar_list[3] as! Double
     let scale = pigeonVar_list[4] as! Double
     let isCircle = pigeonVar_list[5] as! Bool
-    let audioMix = pigeonVar_list[6] as! WireAudioMixMode
-    let outputWidth = pigeonVar_list[7] as! Int64
-    let outputHeight = pigeonVar_list[8] as! Int64
+    let isSplitScreen = pigeonVar_list[6] as! Bool
+    let audioMix = pigeonVar_list[7] as! WireAudioMixMode
+    let outputWidth = pigeonVar_list[8] as! Int64
+    let outputHeight = pigeonVar_list[9] as! Int64
 
     return WirePipExportRequest(
       primaryPath: primaryPath,
@@ -808,6 +810,7 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
       normalizedY: normalizedY,
       scale: scale,
       isCircle: isCircle,
+      isSplitScreen: isSplitScreen,
       audioMix: audioMix,
       outputWidth: outputWidth,
       outputHeight: outputHeight
@@ -821,6 +824,7 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
       normalizedY,
       scale,
       isCircle,
+      isSplitScreen,
       audioMix,
       outputWidth,
       outputHeight,
@@ -830,7 +834,7 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return CameraApiPigeonInternal.deepEquals(lhs.primaryPath, rhs.primaryPath) && CameraApiPigeonInternal.deepEquals(lhs.secondaryPath, rhs.secondaryPath) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.audioMix, rhs.audioMix) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight)
+    return CameraApiPigeonInternal.deepEquals(lhs.primaryPath, rhs.primaryPath) && CameraApiPigeonInternal.deepEquals(lhs.secondaryPath, rhs.secondaryPath) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.isSplitScreen, rhs.isSplitScreen) && CameraApiPigeonInternal.deepEquals(lhs.audioMix, rhs.audioMix) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -841,13 +845,14 @@ struct WirePipExportRequest: Hashable, CustomStringConvertible {
     CameraApiPigeonInternal.deepHash(value: normalizedY, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: scale, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: isCircle, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isSplitScreen, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: audioMix, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: outputWidth, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: outputHeight, hasher: &hasher)
   }
 
   public var description: String {
-    return "WirePipExportRequest(primaryPath: \(String(describing: primaryPath)), secondaryPath: \(String(describing: secondaryPath)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), isCircle: \(String(describing: isCircle)), audioMix: \(String(describing: audioMix)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)))"
+    return "WirePipExportRequest(primaryPath: \(String(describing: primaryPath)), secondaryPath: \(String(describing: secondaryPath)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), isCircle: \(String(describing: isCircle)), isSplitScreen: \(String(describing: isSplitScreen)), audioMix: \(String(describing: audioMix)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)))"
   }
 }
 
@@ -1046,6 +1051,81 @@ struct WireCameraControlCapabilities: Hashable, CustomStringConvertible {
   }
 }
 
+/// Generated class from Pigeon that represents data sent in messages.
+struct WireDualPhotoExportRequest: Hashable, CustomStringConvertible {
+  var rearPhotoPath: String
+  var frontPhotoPath: String
+  var isSplitScreen: Bool
+  var isCircle: Bool
+  var normalizedX: Double
+  var normalizedY: Double
+  var scale: Double
+  var outputWidth: Int64
+  var outputHeight: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> WireDualPhotoExportRequest? {
+    let rearPhotoPath = pigeonVar_list[0] as! String
+    let frontPhotoPath = pigeonVar_list[1] as! String
+    let isSplitScreen = pigeonVar_list[2] as! Bool
+    let isCircle = pigeonVar_list[3] as! Bool
+    let normalizedX = pigeonVar_list[4] as! Double
+    let normalizedY = pigeonVar_list[5] as! Double
+    let scale = pigeonVar_list[6] as! Double
+    let outputWidth = pigeonVar_list[7] as! Int64
+    let outputHeight = pigeonVar_list[8] as! Int64
+
+    return WireDualPhotoExportRequest(
+      rearPhotoPath: rearPhotoPath,
+      frontPhotoPath: frontPhotoPath,
+      isSplitScreen: isSplitScreen,
+      isCircle: isCircle,
+      normalizedX: normalizedX,
+      normalizedY: normalizedY,
+      scale: scale,
+      outputWidth: outputWidth,
+      outputHeight: outputHeight
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      rearPhotoPath,
+      frontPhotoPath,
+      isSplitScreen,
+      isCircle,
+      normalizedX,
+      normalizedY,
+      scale,
+      outputWidth,
+      outputHeight,
+    ]
+  }
+  static func == (lhs: WireDualPhotoExportRequest, rhs: WireDualPhotoExportRequest) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return CameraApiPigeonInternal.deepEquals(lhs.rearPhotoPath, rhs.rearPhotoPath) && CameraApiPigeonInternal.deepEquals(lhs.frontPhotoPath, rhs.frontPhotoPath) && CameraApiPigeonInternal.deepEquals(lhs.isSplitScreen, rhs.isSplitScreen) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("WireDualPhotoExportRequest")
+    CameraApiPigeonInternal.deepHash(value: rearPhotoPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: frontPhotoPath, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isSplitScreen, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: isCircle, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedX, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: normalizedY, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: scale, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputWidth, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: outputHeight, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "WireDualPhotoExportRequest(rearPhotoPath: \(String(describing: rearPhotoPath)), frontPhotoPath: \(String(describing: frontPhotoPath)), isSplitScreen: \(String(describing: isSplitScreen)), isCircle: \(String(describing: isCircle)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)))"
+  }
+}
+
 private class CameraApiPigeonCodecReader: FlutterStandardReader {
   override func readValue(ofType type: UInt8) -> Any? {
     switch type {
@@ -1109,6 +1189,8 @@ private class CameraApiPigeonCodecReader: FlutterStandardReader {
       return WireFreezeFrameExportRequest.fromList(self.readValue() as! [Any?])
     case 148:
       return WireCameraControlCapabilities.fromList(self.readValue() as! [Any?])
+    case 149:
+      return WireDualPhotoExportRequest.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -1176,6 +1258,9 @@ private class CameraApiPigeonCodecWriter: FlutterStandardWriter {
       super.writeValue(value.toList())
     } else if let value = value as? WireCameraControlCapabilities {
       super.writeByte(148)
+      super.writeValue(value.toList())
+    } else if let value = value as? WireDualPhotoExportRequest {
+      super.writeByte(149)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1266,6 +1351,12 @@ protocol CameraEngineHostApi {
   func getRecordingAmplitude() throws -> Int64
   /// Enables/disables hardware volume-key shutter interception for the active camera screen.
   func setVolumeShutterEnabled(enabled: Bool) throws
+  /// Composes rear + front JPEG photos into a PiP or Split-Screen JPEG and publishes to MediaStore.
+  func exportDualPhoto(request: WireDualPhotoExportRequest, completion: @escaping (Result<String, Error>) -> Void)
+  /// Opens Android system picker to choose an existing video without copying it.
+  func pickVideoFile(completion: @escaping (Result<String?, Error>) -> Void)
+  /// Concatenates multiple recorded camera-flip segments into a single MP4 via Media3.
+  func concatVideoSegments(segmentPaths: [String], completion: @escaping (Result<String, Error>) -> Void)
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -1790,6 +1881,58 @@ class CameraEngineHostApiSetup {
       }
     } else {
       setVolumeShutterEnabledChannel.setMessageHandler(nil)
+    }
+    /// Composes rear + front JPEG photos into a PiP or Split-Screen JPEG and publishes to MediaStore.
+    let exportDualPhotoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportDualPhoto\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      exportDualPhotoChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let requestArg = args[0] as! WireDualPhotoExportRequest
+        api.exportDualPhoto(request: requestArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      exportDualPhotoChannel.setMessageHandler(nil)
+    }
+    /// Opens Android system picker to choose an existing video without copying it.
+    let pickVideoFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickVideoFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pickVideoFileChannel.setMessageHandler { _, reply in
+        api.pickVideoFile { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      pickVideoFileChannel.setMessageHandler(nil)
+    }
+    /// Concatenates multiple recorded camera-flip segments into a single MP4 via Media3.
+    let concatVideoSegmentsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.concatVideoSegments\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      concatVideoSegmentsChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let segmentPathsArg = args[0] as! [String]
+        api.concatVideoSegments(segmentPaths: segmentPathsArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      concatVideoSegmentsChannel.setMessageHandler(nil)
     }
   }
 }

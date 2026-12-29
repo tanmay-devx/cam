@@ -11,6 +11,7 @@ class CameraEngineHostApiImpl(
     private val mediaTools: MediaToolsController,
     private val compositor: MediaCompositor,
     private val volumeShutterToggle: (Boolean) -> Unit,
+    private val videoPicker: ((Result<String?>) -> Unit) -> Unit,
     private val permissionRequester: ((Result<WirePermissionStatus>) -> Unit) -> Unit,
 ) : CameraEngineHostApi {
 
@@ -221,6 +222,32 @@ class CameraEngineHostApiImpl(
 
     override fun setVolumeShutterEnabled(enabled: Boolean) {
         volumeShutterToggle(enabled)
+    }
+
+    override fun exportDualPhoto(
+        request: WireDualPhotoExportRequest,
+        callback: (Result<String>) -> Unit,
+    ) {
+        Thread {
+            try {
+                callback(Result.success(mediaTools.exportDualPhoto(request)))
+            } catch (e: Exception) {
+                callback(Result.failure(FlutterError("DUAL_PHOTO_EXPORT_ERROR", e.message, null)))
+            }
+        }.start()
+    }
+
+    override fun pickVideoFile(callback: (Result<String?>) -> Unit) {
+        videoPicker(callback)
+    }
+
+    override fun concatVideoSegments(
+        segmentPaths: List<String>,
+        callback: (Result<String>) -> Unit,
+    ) {
+        compositor.concatVideoSegments(segmentPaths) { result ->
+            callback(result.mapError("CONCAT_ERROR"))
+        }
     }
 
     private fun <T> Result<T>.mapError(code: String): Result<T> {

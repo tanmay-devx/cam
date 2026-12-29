@@ -813,6 +813,7 @@ class WirePipExportRequest {
     required this.normalizedY,
     required this.scale,
     required this.isCircle,
+    required this.isSplitScreen,
     required this.audioMix,
     required this.outputWidth,
     required this.outputHeight,
@@ -830,6 +831,8 @@ class WirePipExportRequest {
 
   bool isCircle;
 
+  bool isSplitScreen;
+
   WireAudioMixMode audioMix;
 
   int outputWidth;
@@ -844,6 +847,7 @@ class WirePipExportRequest {
       normalizedY,
       scale,
       isCircle,
+      isSplitScreen,
       audioMix,
       outputWidth,
       outputHeight,
@@ -862,9 +866,10 @@ class WirePipExportRequest {
       normalizedY: result[3]! as double,
       scale: result[4]! as double,
       isCircle: result[5]! as bool,
-      audioMix: result[6]! as WireAudioMixMode,
-      outputWidth: result[7]! as int,
-      outputHeight: result[8]! as int,
+      isSplitScreen: result[6]! as bool,
+      audioMix: result[7]! as WireAudioMixMode,
+      outputWidth: result[8]! as int,
+      outputHeight: result[9]! as int,
     );
   }
 
@@ -877,7 +882,7 @@ class WirePipExportRequest {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(primaryPath, other.primaryPath) && _deepEquals(secondaryPath, other.secondaryPath) && _deepEquals(normalizedX, other.normalizedX) && _deepEquals(normalizedY, other.normalizedY) && _deepEquals(scale, other.scale) && _deepEquals(isCircle, other.isCircle) && _deepEquals(audioMix, other.audioMix) && _deepEquals(outputWidth, other.outputWidth) && _deepEquals(outputHeight, other.outputHeight);
+    return _deepEquals(primaryPath, other.primaryPath) && _deepEquals(secondaryPath, other.secondaryPath) && _deepEquals(normalizedX, other.normalizedX) && _deepEquals(normalizedY, other.normalizedY) && _deepEquals(scale, other.scale) && _deepEquals(isCircle, other.isCircle) && _deepEquals(isSplitScreen, other.isSplitScreen) && _deepEquals(audioMix, other.audioMix) && _deepEquals(outputWidth, other.outputWidth) && _deepEquals(outputHeight, other.outputHeight);
   }
 
   @override
@@ -886,7 +891,7 @@ class WirePipExportRequest {
 
   @override
   String toString() {
-    return 'WirePipExportRequest(primaryPath: $primaryPath, secondaryPath: $secondaryPath, normalizedX: $normalizedX, normalizedY: $normalizedY, scale: $scale, isCircle: $isCircle, audioMix: $audioMix, outputWidth: $outputWidth, outputHeight: $outputHeight)';
+    return 'WirePipExportRequest(primaryPath: $primaryPath, secondaryPath: $secondaryPath, normalizedX: $normalizedX, normalizedY: $normalizedY, scale: $scale, isCircle: $isCircle, isSplitScreen: $isSplitScreen, audioMix: $audioMix, outputWidth: $outputWidth, outputHeight: $outputHeight)';
   }
 }
 
@@ -1115,6 +1120,91 @@ class WireCameraControlCapabilities {
   }
 }
 
+class WireDualPhotoExportRequest {
+  WireDualPhotoExportRequest({
+    required this.rearPhotoPath,
+    required this.frontPhotoPath,
+    required this.isSplitScreen,
+    required this.isCircle,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  String rearPhotoPath;
+
+  String frontPhotoPath;
+
+  bool isSplitScreen;
+
+  bool isCircle;
+
+  double normalizedX;
+
+  double normalizedY;
+
+  double scale;
+
+  int outputWidth;
+
+  int outputHeight;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      rearPhotoPath,
+      frontPhotoPath,
+      isSplitScreen,
+      isCircle,
+      normalizedX,
+      normalizedY,
+      scale,
+      outputWidth,
+      outputHeight,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WireDualPhotoExportRequest decode(Object result) {
+    result as List<Object?>;
+    return WireDualPhotoExportRequest(
+      rearPhotoPath: result[0]! as String,
+      frontPhotoPath: result[1]! as String,
+      isSplitScreen: result[2]! as bool,
+      isCircle: result[3]! as bool,
+      normalizedX: result[4]! as double,
+      normalizedY: result[5]! as double,
+      scale: result[6]! as double,
+      outputWidth: result[7]! as int,
+      outputHeight: result[8]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WireDualPhotoExportRequest || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(rearPhotoPath, other.rearPhotoPath) && _deepEquals(frontPhotoPath, other.frontPhotoPath) && _deepEquals(isSplitScreen, other.isSplitScreen) && _deepEquals(isCircle, other.isCircle) && _deepEquals(normalizedX, other.normalizedX) && _deepEquals(normalizedY, other.normalizedY) && _deepEquals(scale, other.scale) && _deepEquals(outputWidth, other.outputWidth) && _deepEquals(outputHeight, other.outputHeight);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WireDualPhotoExportRequest(rearPhotoPath: $rearPhotoPath, frontPhotoPath: $frontPhotoPath, isSplitScreen: $isSplitScreen, isCircle: $isCircle, normalizedX: $normalizedX, normalizedY: $normalizedY, scale: $scale, outputWidth: $outputWidth, outputHeight: $outputHeight)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1183,6 +1273,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is WireCameraControlCapabilities) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
+    }    else if (value is WireDualPhotoExportRequest) {
+      buffer.putUint8(149);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1236,6 +1329,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return WireFreezeFrameExportRequest.decode(readValue(buffer)!);
       case 148:
         return WireCameraControlCapabilities.decode(readValue(buffer)!);
+      case 149:
+        return WireDualPhotoExportRequest.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1900,6 +1995,66 @@ class CameraEngineHostApi {
         isNullValid: true,
     )
     ;
+  }
+
+  /// Composes rear + front JPEG photos into a PiP or Split-Screen JPEG and publishes to MediaStore.
+  Future<String> exportDualPhoto(WireDualPhotoExportRequest request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportDualPhoto$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
+  }
+
+  /// Opens Android system picker to choose an existing video without copying it.
+  Future<String?> pickVideoFile() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickVideoFile$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+    return pigeonVar_replyValue as String?;
+  }
+
+  /// Concatenates multiple recorded camera-flip segments into a single MP4 via Media3.
+  Future<String> concatVideoSegments(List<String> segmentPaths) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.camera_engine.CameraEngineHostApi.concatVideoSegments$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[segmentPaths]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: false,
+    )
+    ;
+    return pigeonVar_replyValue! as String;
   }
 }
 

@@ -209,6 +209,7 @@ class WirePipExportRequest {
     required this.normalizedY,
     required this.scale,
     required this.isCircle,
+    required this.isSplitScreen,
     required this.audioMix,
     required this.outputWidth,
     required this.outputHeight,
@@ -220,6 +221,7 @@ class WirePipExportRequest {
   double normalizedY;
   double scale;
   bool isCircle;
+  bool isSplitScreen;
   WireAudioMixMode audioMix;
   int outputWidth;
   int outputHeight;
@@ -283,6 +285,30 @@ class WireCameraControlCapabilities {
   double exposureStep;
   bool supportsFocusMetering;
   bool supportsExposureMetering;
+}
+
+class WireDualPhotoExportRequest {
+  WireDualPhotoExportRequest({
+    required this.rearPhotoPath,
+    required this.frontPhotoPath,
+    required this.isSplitScreen,
+    required this.isCircle,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  String rearPhotoPath;
+  String frontPhotoPath;
+  bool isSplitScreen;
+  bool isCircle;
+  double normalizedX;
+  double normalizedY;
+  double scale;
+  int outputWidth;
+  int outputHeight;
 }
 
 @HostApi()
@@ -395,6 +421,18 @@ abstract class CameraEngineHostApi {
 
   /// Enables/disables hardware volume-key shutter interception for the active camera screen.
   void setVolumeShutterEnabled(bool enabled);
+
+  /// Composes rear + front JPEG photos into a PiP or Split-Screen JPEG and publishes to MediaStore.
+  @async
+  String exportDualPhoto(WireDualPhotoExportRequest request);
+
+  /// Opens Android system picker to choose an existing video without copying it.
+  @async
+  String? pickVideoFile();
+
+  /// Concatenates multiple recorded camera-flip segments into a single MP4 via Media3.
+  @async
+  String concatVideoSegments(List<String> segmentPaths);
 }
 
 @FlutterApi()

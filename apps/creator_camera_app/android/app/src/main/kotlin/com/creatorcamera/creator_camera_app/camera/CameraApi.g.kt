@@ -809,6 +809,7 @@ data class WirePipExportRequest (
   val normalizedY: Double,
   val scale: Double,
   val isCircle: Boolean,
+  val isSplitScreen: Boolean,
   val audioMix: WireAudioMixMode,
   val outputWidth: Long,
   val outputHeight: Long
@@ -822,10 +823,11 @@ data class WirePipExportRequest (
       val normalizedY = pigeonVar_list[3] as Double
       val scale = pigeonVar_list[4] as Double
       val isCircle = pigeonVar_list[5] as Boolean
-      val audioMix = pigeonVar_list[6] as WireAudioMixMode
-      val outputWidth = pigeonVar_list[7] as Long
-      val outputHeight = pigeonVar_list[8] as Long
-      return WirePipExportRequest(primaryPath, secondaryPath, normalizedX, normalizedY, scale, isCircle, audioMix, outputWidth, outputHeight)
+      val isSplitScreen = pigeonVar_list[6] as Boolean
+      val audioMix = pigeonVar_list[7] as WireAudioMixMode
+      val outputWidth = pigeonVar_list[8] as Long
+      val outputHeight = pigeonVar_list[9] as Long
+      return WirePipExportRequest(primaryPath, secondaryPath, normalizedX, normalizedY, scale, isCircle, isSplitScreen, audioMix, outputWidth, outputHeight)
     }
   }
   fun toList(): List<Any?> {
@@ -836,6 +838,7 @@ data class WirePipExportRequest (
       normalizedY,
       scale,
       isCircle,
+      isSplitScreen,
       audioMix,
       outputWidth,
       outputHeight,
@@ -849,7 +852,7 @@ data class WirePipExportRequest (
       return true
     }
     val other = other as WirePipExportRequest
-    return CameraApiPigeonUtils.deepEquals(this.primaryPath, other.primaryPath) && CameraApiPigeonUtils.deepEquals(this.secondaryPath, other.secondaryPath) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.audioMix, other.audioMix) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight)
+    return CameraApiPigeonUtils.deepEquals(this.primaryPath, other.primaryPath) && CameraApiPigeonUtils.deepEquals(this.secondaryPath, other.secondaryPath) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.isSplitScreen, other.isSplitScreen) && CameraApiPigeonUtils.deepEquals(this.audioMix, other.audioMix) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight)
   }
 
   override fun hashCode(): Int {
@@ -860,13 +863,14 @@ data class WirePipExportRequest (
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedY)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.scale)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.isCircle)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isSplitScreen)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.audioMix)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputWidth)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputHeight)
     return result
   }
   override fun toString(): String {
-    return "WirePipExportRequest(primaryPath=$primaryPath, secondaryPath=$secondaryPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, audioMix=$audioMix, outputWidth=$outputWidth, outputHeight=$outputHeight)"
+    return "WirePipExportRequest(primaryPath=$primaryPath, secondaryPath=$secondaryPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, isSplitScreen=$isSplitScreen, audioMix=$audioMix, outputWidth=$outputWidth, outputHeight=$outputHeight)"
   }
 }
 
@@ -1052,6 +1056,75 @@ data class WireCameraControlCapabilities (
     return "WireCameraControlCapabilities(minZoom=$minZoom, maxZoom=$maxZoom, usesZoomRatio=$usesZoomRatio, minExposureIndex=$minExposureIndex, maxExposureIndex=$maxExposureIndex, exposureStep=$exposureStep, supportsFocusMetering=$supportsFocusMetering, supportsExposureMetering=$supportsExposureMetering)"
   }
 }
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class WireDualPhotoExportRequest (
+  val rearPhotoPath: String,
+  val frontPhotoPath: String,
+  val isSplitScreen: Boolean,
+  val isCircle: Boolean,
+  val normalizedX: Double,
+  val normalizedY: Double,
+  val scale: Double,
+  val outputWidth: Long,
+  val outputHeight: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WireDualPhotoExportRequest {
+      val rearPhotoPath = pigeonVar_list[0] as String
+      val frontPhotoPath = pigeonVar_list[1] as String
+      val isSplitScreen = pigeonVar_list[2] as Boolean
+      val isCircle = pigeonVar_list[3] as Boolean
+      val normalizedX = pigeonVar_list[4] as Double
+      val normalizedY = pigeonVar_list[5] as Double
+      val scale = pigeonVar_list[6] as Double
+      val outputWidth = pigeonVar_list[7] as Long
+      val outputHeight = pigeonVar_list[8] as Long
+      return WireDualPhotoExportRequest(rearPhotoPath, frontPhotoPath, isSplitScreen, isCircle, normalizedX, normalizedY, scale, outputWidth, outputHeight)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      rearPhotoPath,
+      frontPhotoPath,
+      isSplitScreen,
+      isCircle,
+      normalizedX,
+      normalizedY,
+      scale,
+      outputWidth,
+      outputHeight,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WireDualPhotoExportRequest
+    return CameraApiPigeonUtils.deepEquals(this.rearPhotoPath, other.rearPhotoPath) && CameraApiPigeonUtils.deepEquals(this.frontPhotoPath, other.frontPhotoPath) && CameraApiPigeonUtils.deepEquals(this.isSplitScreen, other.isSplitScreen) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.rearPhotoPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.frontPhotoPath)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isSplitScreen)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.isCircle)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedX)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.normalizedY)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.scale)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputWidth)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputHeight)
+    return result
+  }
+  override fun toString(): String {
+    return "WireDualPhotoExportRequest(rearPhotoPath=$rearPhotoPath, frontPhotoPath=$frontPhotoPath, isSplitScreen=$isSplitScreen, isCircle=$isCircle, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, outputWidth=$outputWidth, outputHeight=$outputHeight)"
+  }
+}
 private open class CameraApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1155,6 +1228,11 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
           WireCameraControlCapabilities.fromList(it)
         }
       }
+      149.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          WireDualPhotoExportRequest.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1240,6 +1318,10 @@ private open class CameraApiPigeonCodec : StandardMessageCodec() {
         stream.write(148)
         writeValue(stream, value.toList())
       }
+      is WireDualPhotoExportRequest -> {
+        stream.write(149)
+        writeValue(stream, value.toList())
+      }
       else -> super.writeValue(stream, value)
     }
   }
@@ -1314,6 +1396,12 @@ interface CameraEngineHostApi {
   fun getRecordingAmplitude(): Long
   /** Enables/disables hardware volume-key shutter interception for the active camera screen. */
   fun setVolumeShutterEnabled(enabled: Boolean)
+  /** Composes rear + front JPEG photos into a PiP or Split-Screen JPEG and publishes to MediaStore. */
+  fun exportDualPhoto(request: WireDualPhotoExportRequest, callback: (Result<String>) -> Unit)
+  /** Opens Android system picker to choose an existing video without copying it. */
+  fun pickVideoFile(callback: (Result<String?>) -> Unit)
+  /** Concatenates multiple recorded camera-flip segments into a single MP4 via Media3. */
+  fun concatVideoSegments(segmentPaths: List<String>, callback: (Result<String>) -> Unit)
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -1886,6 +1974,64 @@ interface CameraEngineHostApi {
               CameraApiPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.exportDualPhoto$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as WireDualPhotoExportRequest
+            api.exportDualPhoto(requestArg) { result: Result<String> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickVideoFile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.pickVideoFile{ result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.concatVideoSegments$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val segmentPathsArg = args[0] as List<String>
+            api.concatVideoSegments(segmentPathsArg) { result: Result<String> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
           }
         } else {
           channel.setMessageHandler(null)

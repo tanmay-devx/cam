@@ -1,6 +1,8 @@
 package com.creatorcamera.creator_camera_app
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
@@ -20,7 +22,9 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private val permissionRequestCode = 4001
+    private val pickVideoRequestCode = 4002
     private var pendingPermissionCallback: ((Result<WirePermissionStatus>) -> Unit)? = null
+    private var pendingPickVideoCallback: ((Result<String?>) -> Unit)? = null
     private var cameraController: Camera2SessionController? = null
     private var mediaCompositor: MediaCompositor? = null
     private var hardwareEventsApi: CameraHardwareEventsApi? = null
@@ -55,6 +59,7 @@ class MainActivity : FlutterActivity() {
                 mediaTools = mediaTools,
                 compositor = compositor,
                 volumeShutterToggle = { enabled -> volumeShutterEnabled = enabled },
+                videoPicker = ::launchVideoPicker,
                 permissionRequester = ::requestCameraAndMicPermissions,
             ),
         )
@@ -74,6 +79,45 @@ class MainActivity : FlutterActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun launchVideoPicker(callback: (Result<String?>) -> Unit) {
+        if (pendingPickVideoCallback != null) {
+            callback(Result.success(null))
+            return
+        }
+        pendingPickVideoCallback = callback
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, pickVideoRequestCode)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickVideoRequestCode) return
+        val callback = pendingPickVideoCallback ?: return
+        pendingPickVideoCallback = null
+
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+                // Provider may not support persistable grants; temporary grant still works.
+            }
+            callback(Result.success(uri.toString()))
+        } else {
+            callback(Result.success(null))
+        }
     }
 
     private fun requestCameraAndMicPermissions(callback: (Result<WirePermissionStatus>) -> Unit) {

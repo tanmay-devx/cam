@@ -327,6 +327,7 @@ final class PipExportRequest {
     required this.audioMix,
     required this.outputWidth,
     required this.outputHeight,
+    this.isSplitScreen = false,
   });
 
   final String primaryPath;
@@ -335,6 +336,7 @@ final class PipExportRequest {
   final double normalizedY;
   final double scale;
   final bool isCircle;
+  final bool isSplitScreen;
   final AudioMixMode audioMix;
   final int outputWidth;
   final int outputHeight;
@@ -404,4 +406,29 @@ final class CameraControlCapabilities {
 
   bool get supportsExposureControl =>
       maxExposureIndex > minExposureIndex && exposureStep > 0;
+}
+
+/// Request payload for composing a BeReal-style rear + front dual photo JPEG.
+final class DualPhotoExportRequest {
+  const DualPhotoExportRequest({
+    required this.rearPhotoPath,
+    required this.frontPhotoPath,
+    required this.isSplitScreen,
+    required this.isCircle,
+    required this.normalizedX,
+    required this.normalizedY,
+    required this.scale,
+    required this.outputWidth,
+    required this.outputHeight,
+  });
+
+  final String rearPhotoPath;
+  final String frontPhotoPath;
+  final bool isSplitScreen;
+  final bool isCircle;
+  final double normalizedX;
+  final double normalizedY;
+  final double scale;
+  final int outputWidth;
+  final int outputHeight;
 }

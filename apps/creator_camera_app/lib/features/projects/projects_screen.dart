@@ -5,6 +5,7 @@ import 'package:camera_engine/camera_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
+import '../editor/dual_photo_editor_screen.dart';
 import '../editor/dual_video_editor_screen.dart';
 import '../editor/freeze_frame_editor_screen.dart';
 
@@ -85,6 +86,44 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     _reload();
   }
 
+  Future<void> _importTwoVideos() async {
+    try {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Select video 1 of 2 (Top / Background)')),
+        );
+      final first = await _client.pickVideoFile();
+      if (first == null || !mounted) return;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Select video 2 of 2 (Bottom / Overlay)')),
+        );
+      final second = await _client.pickVideoFile();
+      if (second == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DualVideoEditorScreen(
+            primaryVideoPath: first,
+            secondaryVideoPath: second,
+          ),
+        ),
+      );
+      _reload();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Import failed: $error')));
+    }
+  }
+
+  bool _mediaExists(String path) =>
+      path.startsWith('content://') || File(path).existsSync();
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -94,6 +133,11 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
         foregroundColor: Colors.white,
         title: const Text('Saved Projects'),
         actions: [
+          IconButton(
+            tooltip: 'Import 2 videos for Dual Clip Editor',
+            icon: const Icon(Icons.video_library),
+            onPressed: _importTwoVideos,
+          ),
           IconButton(
             tooltip: 'Refresh projects',
             icon: const Icon(Icons.refresh),
@@ -131,20 +175,24 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final project = projects[index];
-              final isFreeze = project.captureMode == CaptureMode.freezeOverlay;
+              final isDualPhoto = project.title.startsWith('Dual Photo');
+              final isFreeze = !isDualPhoto &&
+                  project.captureMode == CaptureMode.freezeOverlay;
               final primary = _firstClipPath(
                 project,
-                isFreeze ? TrackRole.freezeFrame : TrackRole.primaryVideo,
+                (isFreeze || isDualPhoto)
+                    ? TrackRole.freezeFrame
+                    : TrackRole.primaryVideo,
               );
               final secondary = _firstClipPath(
                 project,
-                TrackRole.secondaryVideo,
+                isDualPhoto ? TrackRole.overlay : TrackRole.secondaryVideo,
               );
               final filesExist =
                   primary != null &&
                   secondary != null &&
-                  File(primary).existsSync() &&
-                  File(secondary).existsSync();
+                  _mediaExists(primary) &&
+                  _mediaExists(secondary);
               final overlay = project.pipOverlay;
 
               return Card(
@@ -152,12 +200,18 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                 child: ListTile(
                   leading: Icon(
                     filesExist
-                        ? (isFreeze
-                              ? Icons.photo_camera_front
-                              : Icons.picture_in_picture_alt)
+                        ? (isDualPhoto
+                              ? Icons.burst_mode
+                              : (isFreeze
+                                    ? Icons.photo_camera_front
+                                    : Icons.picture_in_picture_alt))
                         : Icons.broken_image_outlined,
                     color: filesExist
-                        ? (isFreeze ? Colors.lightBlueAccent : Colors.amber)
+                        ? (isDualPhoto
+                              ? Colors.greenAccent
+                              : (isFreeze
+                                    ? Colors.lightBlueAccent
+                                    : Colors.amber))
                         : Colors.orangeAccent,
                   ),
                   title: Text(
@@ -166,7 +220,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   ),
                   subtitle: Text(
                     filesExist
-                        ? '${isFreeze ? 'Freeze-frame' : 'Sequential PiP'} • '
+                        ? '${isDualPhoto ? 'Dual Photo' : (isFreeze ? 'Freeze-frame' : 'Sequential PiP')} • '
                               'Shape: ${overlay?.shape.name ?? 'rectangle'} • '
                               'Scale: ${((overlay?.scale ?? 0.3) * 100).round()}%'
                         : 'One or more source media files are missing.',
@@ -184,17 +238,23 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       ? () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => isFreeze
-                                  ? FreezeFrameEditorScreen(
-                                      backgroundPhotoPath: primary,
-                                      reactionVideoPath: secondary,
+                              builder: (_) => isDualPhoto
+                                  ? DualPhotoEditorScreen(
+                                      rearPhotoPath: primary,
+                                      frontPhotoPath: secondary,
                                       existingProject: project,
                                     )
-                                  : DualVideoEditorScreen(
-                                      primaryVideoPath: primary,
-                                      secondaryVideoPath: secondary,
-                                      existingProject: project,
-                                    ),
+                                  : (isFreeze
+                                        ? FreezeFrameEditorScreen(
+                                            backgroundPhotoPath: primary,
+                                            reactionVideoPath: secondary,
+                                            existingProject: project,
+                                          )
+                                        : DualVideoEditorScreen(
+                                            primaryVideoPath: primary,
+                                            secondaryVideoPath: secondary,
+                                            existingProject: project,
+                                          )),
                             ),
                           );
                         }

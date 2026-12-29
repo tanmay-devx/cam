@@ -11,6 +11,7 @@ import '../settings/device_capabilities_screen.dart';
 import '../teleprompter/teleprompter_overlay.dart';
 import '../teleprompter/teleprompter_scripts_screen.dart';
 import 'camera_grid_overlay.dart';
+import 'dual_photo_studio_screen.dart';
 import 'focus_reticle.dart';
 import 'freeze_frame_studio_screen.dart';
 import 'sequential_studio_screen.dart';
@@ -63,6 +64,11 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   bool _showGrid = false;
   bool _volumeShutterEnabled = true;
   Offset? _focusPoint;
+
+  // Feature 3: continuous logical recording across front/rear camera flips.
+  final List<String> _flipSegments = [];
+  int _logicalElapsedOffsetMs = 0;
+  bool _isFlippingDuringRecord = false;
 
   @override
   void initState() {
@@ -300,10 +306,18 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     }
 
     final nextCamera = matches.first;
-    setState(() => _isBusy = true);
+    final wasRecording = _isRecording;
+    setState(() {
+      _isBusy = true;
+      _isFlippingDuringRecord = wasRecording;
+    });
     try {
-      if (_isRecording) {
-        await _stopRecordingInternal();
+      if (wasRecording) {
+        // Save current segment while keeping one continuous logical timer.
+        _stopTimer();
+        final segPath = await _client.stopRecording();
+        _flipSegments.add(segPath);
+        _logicalElapsedOffsetMs += _elapsedMs;
       }
       _flashEnabled = false;
       _zoom = 1.0;
@@ -312,11 +326,31 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
       _selectedSize = _pickInitialSize(nextCamera);
       await _client.switchCamera(nextCamera.cameraId);
       await _loadControlCaps();
+
+      if (wasRecording) {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        await _client.startRecording();
+        _elapsedMs = 0;
+        _isRecording = true;
+        _startTimer();
+      }
       if (mounted) setState(() {});
     } catch (error) {
-      _showSnack('Camera switch failed: $error');
+      if (wasRecording && _flipSegments.isNotEmpty) {
+        _isRecording = false;
+        _showSnack(
+          'Flip failed after saving ${_flipSegments.length} segment(s): $error',
+        );
+      } else {
+        _showSnack('Camera switch failed: $error');
+      }
     } finally {
-      if (mounted) setState(() => _isBusy = false);
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          _isFlippingDuringRecord = false;
+        });
+      }
     }
   }
 
@@ -362,6 +396,8 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   Future<void> _startRecording() async {
     setState(() => _isBusy = true);
     try {
+      _flipSegments.clear();
+      _logicalElapsedOffsetMs = 0;
       await _client.startRecording();
       if (!mounted) return;
       setState(() {
@@ -390,13 +426,32 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
   Future<void> _stopRecordingInternal() async {
     _stopTimer();
     final path = await _client.stopRecording();
+    final segments = [..._flipSegments, path];
+    _flipSegments.clear();
+    _logicalElapsedOffsetMs = 0;
     if (!mounted) return;
     setState(() {
       _isRecording = false;
       _elapsedMs = 0;
+      _isFlippingDuringRecord = false;
     });
-    await _refreshMediaCount();
-    _showSnack('Video saved: ${path.split('/').last}');
+
+    if (segments.length >= 2) {
+      _showSnack('Joining ${segments.length} camera segments...');
+      try {
+        final merged = await _client.concatVideoSegments(segments);
+        await _refreshMediaCount();
+        _showSnack('Flip video saved: ${merged.split('/').last}');
+      } catch (error) {
+        await _refreshMediaCount();
+        _showSnack(
+          'Join failed (all ${segments.length} clips kept): $error',
+        );
+      }
+    } else {
+      await _refreshMediaCount();
+      _showSnack('Video saved: ${path.split('/').last}');
+    }
   }
 
   void _startTimer() {
@@ -404,9 +459,10 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
     _recordingTimer = Timer.periodic(const Duration(milliseconds: 500), (
       _,
     ) async {
+      if (_isFlippingDuringRecord) return;
       try {
         final status = await _client.getRecordingStatus();
-        if (!mounted) return;
+        if (!mounted || _isFlippingDuringRecord) return;
         setState(() {
           _isRecording = status.isRecording;
           _elapsedMs = status.elapsedMs;
@@ -560,7 +616,11 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                 if (_isRecording)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: _RecordingPill(label: _formatDuration(_elapsedMs)),
+                    child: _RecordingPill(
+                      label: _isFlippingDuringRecord
+                          ? 'Flipping...'
+                          : _formatDuration(_logicalElapsedOffsetMs + _elapsedMs),
+                    ),
                   ),
                 _buildBottomControls(),
               ],
@@ -710,6 +770,31 @@ class _CameraStudioScreenState extends State<CameraStudioScreen>
                 'FRZ',
                 style: TextStyle(
                   color: Colors.lightBlueAccent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            TextButton(
+              style: compactBtnStyle,
+              onPressed: () async {
+                await _client.setVolumeShutterEnabled(false);
+                await _client.stopPreview();
+                if (!mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DualPhotoStudioScreen(),
+                  ),
+                );
+                if (mounted) {
+                  await _restartPreview();
+                  await _syncVolumeShutter();
+                }
+              },
+              child: const Text(
+                'PIC',
+                style: TextStyle(
+                  color: Colors.greenAccent,
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
                 ),

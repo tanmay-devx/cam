@@ -100,7 +100,9 @@ class _ExportScreenState extends State<ExportScreen> {
     final pct = (_progress * 100).clamp(0, 100).toStringAsFixed(0);
     final label = widget.freezeRequest != null
         ? 'Exporting Freeze-frame video...'
-        : 'Exporting PiP video...';
+        : (widget.request!.isSplitScreen
+              ? 'Exporting Split-Screen video...'
+              : 'Exporting PiP video...');
 
     return Scaffold(
       backgroundColor: Colors.black,

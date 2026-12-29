@@ -5,6 +5,7 @@ import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
@@ -32,7 +33,7 @@ class VideoPlayerViewFactory(
 }
 
 private class NativeVideoPlayerView(
-    context: Context,
+    private val context: Context,
     messenger: BinaryMessenger,
     viewId: Int,
     params: Map<String, Any?>,
@@ -114,11 +115,16 @@ private class NativeVideoPlayerView(
     }
 
     private fun initPlayer(surfaceTexture: SurfaceTexture) {
-        if (!File(path).exists()) return
+        val isContentUri = path.startsWith("content://")
+        if (!isContentUri && !File(path).exists()) return
         releasePlayer()
         try {
             val mp = MediaPlayer().apply {
-                setDataSource(path)
+                if (isContentUri) {
+                    setDataSource(context, Uri.parse(path))
+                } else {
+                    setDataSource(path)
+                }
                 setSurface(Surface(surfaceTexture))
                 isLooping = looping
                 val vol = if (muted) 0f else 1f

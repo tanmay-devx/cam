@@ -120,6 +120,7 @@ class CameraEngineClient {
             normalizedY: request.normalizedY,
             scale: request.scale,
             isCircle: request.isCircle,
+            isSplitScreen: request.isSplitScreen,
             audioMix: switch (request.audioMix) {
               AudioMixMode.primaryOnly => WireAudioMixMode.primaryOnly,
               AudioMixMode.secondaryOnly => WireAudioMixMode.secondaryOnly,
@@ -204,6 +205,27 @@ class CameraEngineClient {
 
   Future<void> setVolumeShutterEnabled(bool enabled) =>
       _guard(() => _api.setVolumeShutterEnabled(enabled));
+
+  Future<String> exportDualPhoto(DualPhotoExportRequest request) => _guard(
+        () => _api.exportDualPhoto(
+          WireDualPhotoExportRequest(
+            rearPhotoPath: request.rearPhotoPath,
+            frontPhotoPath: request.frontPhotoPath,
+            isSplitScreen: request.isSplitScreen,
+            isCircle: request.isCircle,
+            normalizedX: request.normalizedX,
+            normalizedY: request.normalizedY,
+            scale: request.scale,
+            outputWidth: request.outputWidth,
+            outputHeight: request.outputHeight,
+          ),
+        ),
+      );
+
+  Future<String?> pickVideoFile() => _guard(_api.pickVideoFile);
+
+  Future<String> concatVideoSegments(List<String> segmentPaths) =>
+      _guard(() => _api.concatVideoSegments(segmentPaths));
 
   /// Registers a typed Pigeon listener for hardware volume shutter presses.
   void setVolumeShutterListener(void Function(String direction)? listener) {

@@ -35,7 +35,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   Timer? _persistDebounce;
 
   late final String _projectId;
+  late String _primaryPath;
+  late String _secondaryPath;
   late PipOverlaySettings _overlay;
+  bool _isSplitScreen = false;
   bool _isPlaying = true;
   int _positionMs = 0;
   int _durationMs = 0;
@@ -48,7 +51,11 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     _projectId =
         widget.existingProject?.id ??
         'seq_${DateTime.now().millisecondsSinceEpoch}';
+    _primaryPath = widget.primaryVideoPath;
+    _secondaryPath = widget.secondaryVideoPath;
     _overlay = widget.existingProject?.pipOverlay ?? const PipOverlaySettings();
+    _isSplitScreen =
+        widget.existingProject?.title.contains('Split') ?? false;
     unawaited(_loadMetadataAndSave());
   }
 
@@ -61,9 +68,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
 
   Future<void> _loadMetadataAndSave() async {
     try {
-      final primaryMeta = await _client.getVideoMetadata(
-        widget.primaryVideoPath,
-      );
+      final primaryMeta = await _client.getVideoMetadata(_primaryPath);
       if (mounted) {
         setState(() {
           _durationMs = primaryMeta.durationMs;
@@ -83,7 +88,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     final now = DateTime.now().toUtc();
     final project = MediaProject(
       id: _projectId,
-      title: 'Sequential PiP',
+      title: _isSplitScreen ? 'Dual Clip (Split)' : 'Sequential PiP',
       createdAt: widget.existingProject?.createdAt ?? now,
       updatedAt: now,
       aspectRatio: ProjectAspectRatio.vertical9x16,
@@ -102,7 +107,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           clips: [
             MediaClip(
               id: 'clip_primary',
-              sourceUri: widget.primaryVideoPath,
+              sourceUri: _primaryPath,
               cameraFacing: CameraFacing.back,
               startMs: 0,
               endMs: _durationMs,
@@ -118,7 +123,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           clips: [
             MediaClip(
               id: 'clip_secondary',
-              sourceUri: widget.secondaryVideoPath,
+              sourceUri: _secondaryPath,
               cameraFacing: CameraFacing.front,
               startMs: 0,
               endMs: _durationMs,
@@ -221,6 +226,15 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     _updateOverlay(_overlay.copyWith(normalizedX: x, normalizedY: y));
   }
 
+  void _swapClips() {
+    setState(() {
+      final tmp = _primaryPath;
+      _primaryPath = _secondaryPath;
+      _secondaryPath = tmp;
+    });
+    _schedulePersist();
+  }
+
   Future<void> _openExport() async {
     await _persistProject();
     if (!mounted) return;
@@ -241,12 +255,13 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ExportScreen(
           request: PipExportRequest(
-            primaryPath: widget.primaryVideoPath,
-            secondaryPath: widget.secondaryVideoPath,
+            primaryPath: _primaryPath,
+            secondaryPath: _secondaryPath,
             normalizedX: _overlay.normalizedX,
             normalizedY: _overlay.normalizedY,
             scale: _overlay.scale,
             isCircle: _overlay.shape == OverlayShape.circle,
+            isSplitScreen: _isSplitScreen,
             audioMix: audioMix,
             outputWidth: _outputWidth,
             outputHeight: _outputHeight,
@@ -287,6 +302,55 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
+                if (_isSplitScreen) {
+                  return Column(
+                    children: [
+                      Expanded(
+                        child: defaultTargetPlatform == TargetPlatform.android
+                            ? AndroidView(
+                                key: ValueKey('top_$_primaryPath'),
+                                viewType: 'com.creatorcamera/video_player',
+                                creationParams: <String, Object?>{
+                                  'path': _primaryPath,
+                                  'muted':
+                                      _overlay.audioSource ==
+                                      AudioSourceMix.secondaryOnly,
+                                  'looping': true,
+                                  'autoPlay': true,
+                                },
+                                creationParamsCodec:
+                                    const StandardMessageCodec(),
+                                onPlatformViewCreated: _onPrimaryCreated,
+                              )
+                            : const ColoredBox(color: Colors.white12),
+                      ),
+                      const ColoredBox(
+                        color: Colors.white,
+                        child: SizedBox(height: 2, width: double.infinity),
+                      ),
+                      Expanded(
+                        child: defaultTargetPlatform == TargetPlatform.android
+                            ? AndroidView(
+                                key: ValueKey('bot_$_secondaryPath'),
+                                viewType: 'com.creatorcamera/video_player',
+                                creationParams: <String, Object?>{
+                                  'path': _secondaryPath,
+                                  'muted':
+                                      _overlay.audioSource ==
+                                      AudioSourceMix.primaryOnly,
+                                  'looping': true,
+                                  'autoPlay': true,
+                                },
+                                creationParamsCodec:
+                                    const StandardMessageCodec(),
+                                onPlatformViewCreated: _onSecondaryCreated,
+                              )
+                            : const ColoredBox(color: Colors.white12),
+                      ),
+                    ],
+                  );
+                }
+
                 final canvasW = constraints.maxWidth;
                 final canvasH = constraints.maxHeight;
                 final pipW = canvasW * _overlay.scale;
@@ -305,9 +369,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                   children: [
                     if (defaultTargetPlatform == TargetPlatform.android)
                       AndroidView(
+                        key: ValueKey('bg_$_primaryPath'),
                         viewType: 'com.creatorcamera/video_player',
                         creationParams: <String, Object?>{
-                          'path': widget.primaryVideoPath,
+                          'path': _primaryPath,
                           'muted':
                               _overlay.audioSource ==
                               AudioSourceMix.secondaryOnly,
@@ -358,9 +423,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                           clipBehavior: Clip.antiAlias,
                           child: defaultTargetPlatform == TargetPlatform.android
                               ? AndroidView(
+                                  key: ValueKey('fg_$_secondaryPath'),
                                   viewType: 'com.creatorcamera/video_player',
                                   creationParams: <String, Object?>{
-                                    'path': widget.secondaryVideoPath,
+                                    'path': _secondaryPath,
                                     'muted':
                                         _overlay.audioSource ==
                                         AudioSourceMix.primaryOnly,
@@ -427,36 +493,68 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
             ),
             Row(
               children: [
-                const Text(
-                  'Size',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-                Expanded(
-                  child: Slider(
-                    value: _overlay.scale.clamp(0.18, 0.55),
-                    min: 0.18,
-                    max: 0.55,
-                    onChanged: (value) =>
-                        _updateOverlay(_overlay.copyWith(scale: value)),
-                  ),
-                ),
-                SegmentedButton<OverlayShape>(
+                SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment(
-                      value: OverlayShape.rectangle,
-                      icon: Icon(Icons.crop_portrait, size: 16),
+                      value: false,
+                      label: Text('PiP'),
+                      icon: Icon(Icons.picture_in_picture_alt, size: 15),
                     ),
                     ButtonSegment(
-                      value: OverlayShape.circle,
-                      icon: Icon(Icons.circle_outlined, size: 16),
+                      value: true,
+                      label: Text('Split'),
+                      icon: Icon(Icons.splitscreen, size: 15),
                     ),
                   ],
-                  selected: {_overlay.shape},
-                  onSelectionChanged: (set) =>
-                      _updateOverlay(_overlay.copyWith(shape: set.first)),
+                  selected: {_isSplitScreen},
+                  onSelectionChanged: (set) {
+                    setState(() => _isSplitScreen = set.first);
+                    _schedulePersist();
+                  },
                 ),
+                const SizedBox(width: 6),
+                IconButton(
+                  tooltip: 'Swap clips',
+                  icon: const Icon(Icons.swap_vert, color: Colors.amber),
+                  onPressed: _swapClips,
+                ),
+                const Spacer(),
+                if (!_isSplitScreen)
+                  SegmentedButton<OverlayShape>(
+                    segments: const [
+                      ButtonSegment(
+                        value: OverlayShape.rectangle,
+                        icon: Icon(Icons.crop_portrait, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: OverlayShape.circle,
+                        icon: Icon(Icons.circle_outlined, size: 16),
+                      ),
+                    ],
+                    selected: {_overlay.shape},
+                    onSelectionChanged: (set) =>
+                        _updateOverlay(_overlay.copyWith(shape: set.first)),
+                  ),
               ],
             ),
+            if (!_isSplitScreen)
+              Row(
+                children: [
+                  const Text(
+                    'Size',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: _overlay.scale.clamp(0.18, 0.55),
+                      min: 0.18,
+                      max: 0.55,
+                      onChanged: (value) =>
+                          _updateOverlay(_overlay.copyWith(scale: value)),
+                    ),
+                  ),
+                ],
+              ),
             const SizedBox(height: 8),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

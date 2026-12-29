@@ -1,12 +1,31 @@
 package com.creatorcamera.creator_camera_app.camera
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Offline media utilities: video metadata extraction, JPEG thumbnail caching,
@@ -32,14 +51,19 @@ class MediaToolsController(private val context: Context) {
     }
 
     fun getVideoMetadata(path: String): WireVideoMetadata {
-        val file = File(path)
-        if (!file.exists()) {
+        val isContentUri = path.startsWith("content://")
+        val file = if (!isContentUri) File(path) else null
+        if (file != null && !file.exists()) {
             throw IllegalArgumentException("Video file not found: $path")
         }
 
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(path)
+            if (isContentUri) {
+                retriever.setDataSource(context, Uri.parse(path))
+            } else {
+                retriever.setDataSource(path)
+            }
             val rawW = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
                 ?.toLongOrNull() ?: 0L
@@ -61,7 +85,12 @@ class MediaToolsController(private val context: Context) {
                 rawW to rawH
             }
 
-            val thumbFile = File(thumbsDir, "${file.nameWithoutExtension}.jpg")
+            val thumbKey = if (isContentUri) {
+                "uri_${path.hashCode()}"
+            } else {
+                file?.nameWithoutExtension ?: "vid_${path.hashCode()}"
+            }
+            val thumbFile = File(thumbsDir, "$thumbKey.jpg")
             if (!thumbFile.exists()) {
                 val frame = retriever.getFrameAtTime(
                     0L,
@@ -184,5 +213,193 @@ class MediaToolsController(private val context: Context) {
         val safeId = scriptId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
         val file = File(scriptsDir, "$safeId.json")
         return if (file.exists()) file.delete() else false
+    }
+
+    /**
+     * Composes real rear + front JPEGs into a PiP (circle or rounded-rect) or
+     * Split-Screen JPEG, preserving originals and publishing to Pictures/CreatorCamera/.
+     */
+    fun exportDualPhoto(request: WireDualPhotoExportRequest): String {
+        val rearFile = File(request.rearPhotoPath)
+        val frontFile = File(request.frontPhotoPath)
+        if (!rearFile.exists() || !frontFile.exists()) {
+            throw IllegalArgumentException("Rear or front photo file does not exist.")
+        }
+
+        val outW = request.outputWidth.toInt().coerceIn(720, 2160)
+        val outH = request.outputHeight.toInt().coerceIn(960, 2880)
+
+        val rearBitmap = decodeOrientedBitmap(rearFile, outW, outH)
+        val frontBitmap = decodeOrientedBitmap(frontFile, outW, outH)
+        val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.BLACK)
+
+        try {
+            if (request.isSplitScreen) {
+                val halfH = outH / 2
+                drawCenterCrop(canvas, rearBitmap, RectF(0f, 0f, outW.toFloat(), halfH.toFloat()))
+                drawCenterCrop(
+                    canvas,
+                    frontBitmap,
+                    RectF(0f, halfH.toFloat(), outW.toFloat(), outH.toFloat()),
+                )
+                val divider = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    strokeWidth = 4f
+                }
+                canvas.drawLine(0f, halfH.toFloat(), outW.toFloat(), halfH.toFloat(), divider)
+            } else {
+                drawCenterCrop(canvas, rearBitmap, RectF(0f, 0f, outW.toFloat(), outH.toFloat()))
+
+                val scale = request.scale.toFloat().coerceIn(0.18f, 0.55f)
+                val pipW = outW * scale
+                val pipH = if (request.isCircle) pipW else pipW * (4f / 3f)
+                val left = (request.normalizedX.toFloat() * outW).coerceIn(0f, outW - pipW)
+                val top = (request.normalizedY.toFloat() * outH).coerceIn(0f, outH - pipH)
+                val destRect = RectF(left, top, left + pipW, top + pipH)
+
+                val croppedOverlay = createCenterCropBitmap(
+                    frontBitmap,
+                    pipW.toInt().coerceAtLeast(1),
+                    pipH.toInt().coerceAtLeast(1),
+                )
+                try {
+                    val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = BitmapShader(
+                            croppedOverlay,
+                            Shader.TileMode.CLAMP,
+                            Shader.TileMode.CLAMP,
+                        )
+                    }
+                    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#FFB300")
+                        style = Paint.Style.STROKE
+                        strokeWidth = (outW * 0.008f).coerceAtLeast(4f)
+                    }
+
+                    canvas.save()
+                    canvas.translate(left, top)
+                    val localRect = RectF(0f, 0f, pipW, pipH)
+                    if (request.isCircle) {
+                        val r = minOf(pipW, pipH) / 2f
+                        canvas.drawCircle(r, r, r, shaderPaint)
+                        canvas.drawCircle(r, r, r, borderPaint)
+                    } else {
+                        val corner = (pipW * 0.08f).coerceAtLeast(18f)
+                        canvas.drawRoundRect(localRect, corner, corner, shaderPaint)
+                        canvas.drawRoundRect(localRect, corner, corner, borderPaint)
+                    }
+                    canvas.restore()
+                } finally {
+                    croppedOverlay.recycle()
+                }
+            }
+
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val outFile = File(mediaRootDir, "DUAL_IMG_$stamp.jpg")
+            FileOutputStream(outFile).use { stream ->
+                output.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+            }
+            publishImageToGallery(outFile)
+            return outFile.absolutePath
+        } finally {
+            rearBitmap.recycle()
+            frontBitmap.recycle()
+            output.recycle()
+        }
+    }
+
+    private fun decodeOrientedBitmap(file: File, targetW: Int, targetH: Int): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sampleSize = 1
+        val maxTarget = maxOf(targetW, targetH)
+        while ((bounds.outWidth / sampleSize) > maxTarget * 2 ||
+            (bounds.outHeight / sampleSize) > maxTarget * 2
+        ) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, opts)
+            ?: throw IllegalStateException("Failed to decode image: ${file.name}")
+
+        val exif = ExifInterface(file.absolutePath)
+        val orientation = exif.getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            else -> return decoded
+        }
+        val rotated = Bitmap.createBitmap(
+            decoded,
+            0,
+            0,
+            decoded.width,
+            decoded.height,
+            matrix,
+            true,
+        )
+        if (rotated !== decoded) decoded.recycle()
+        return rotated
+    }
+
+    private fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap, dest: RectF) {
+        val srcAspect = bitmap.width.toFloat() / bitmap.height.toFloat()
+        val dstAspect = dest.width() / dest.height()
+        val srcRect = if (srcAspect > dstAspect) {
+            val cropW = (bitmap.height * dstAspect).toInt()
+            val x = (bitmap.width - cropW) / 2
+            Rect(x, 0, x + cropW, bitmap.height)
+        } else {
+            val cropH = (bitmap.width / dstAspect).toInt()
+            val y = (bitmap.height - cropH) / 2
+            Rect(0, y, bitmap.width, y + cropH)
+        }
+        canvas.drawBitmap(bitmap, srcRect, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    private fun createCenterCropBitmap(bitmap: Bitmap, dstW: Int, dstH: Int): Bitmap {
+        val out = Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+        drawCenterCrop(Canvas(out), bitmap, RectF(0f, 0f, dstW.toFloat(), dstH.toFloat()))
+        return out
+    }
+
+    private fun publishImageToGallery(sourceFile: File) {
+        if (!sourceFile.exists()) return
+        try {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, sourceFile.name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(
+                        MediaStore.Images.Media.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/CreatorCamera",
+                    )
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            Log.i("MediaTools", "Published dual photo to MediaStore: $uri (${sourceFile.name})")
+        } catch (e: Exception) {
+            Log.e("MediaTools", "Failed to publish dual photo to MediaStore", e)
+        }
     }
 }
