@@ -4,6 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.KeyEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -25,10 +30,14 @@ class MainActivity : FlutterActivity() {
     private val pickVideoRequestCode = 4002
     private val pickAudioRequestCode = 4003
     private val pickImageRequestCode = 4004
+    private val pickTextRequestCode = 4005
     private var pendingPermissionCallback: ((Result<WirePermissionStatus>) -> Unit)? = null
     private var pendingPickVideoCallback: ((Result<String?>) -> Unit)? = null
     private var pendingPickAudioCallback: ((Result<String?>) -> Unit)? = null
     private var pendingPickImageCallback: ((Result<String?>) -> Unit)? = null
+    private var pendingPickTextCallback: ((Result<String?>) -> Unit)? = null
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var pendingSpeechCallback: ((Result<String>) -> Unit)? = null
     private var cameraController: Camera2SessionController? = null
     private var mediaCompositor: MediaCompositor? = null
     private var hardwareEventsApi: CameraHardwareEventsApi? = null
@@ -66,6 +75,8 @@ class MainActivity : FlutterActivity() {
                 videoPicker = ::launchVideoPicker,
                 audioPicker = ::launchAudioPicker,
                 imagePicker = ::launchImagePicker,
+                textFilePicker = ::launchTextPicker,
+                speechDictator = ::startSpeechDictation,
                 permissionRequester = ::requestCameraAndMicPermissions,
             ),
         )
@@ -105,6 +116,99 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun launchTextPicker(callback: (Result<String?>) -> Unit) {
+        launchDocumentPicker("*/*", pickTextRequestCode, callback) {
+            pendingPickTextCallback = it
+        }
+    }
+
+    private fun startSpeechDictation(localeTag: String, callback: (Result<String>) -> Unit) {
+        val micGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!micGranted) {
+            callback(Result.failure(SecurityException("Microphone permission required for voice dictation.")))
+            return
+        }
+
+        runOnUiThread {
+            pendingSpeechCallback?.invoke(Result.failure(IllegalStateException("Superseded by new dictation.")))
+            pendingSpeechCallback = callback
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+            }
+
+            val recognizer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(this)
+            ) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            } else if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            } else {
+                pendingSpeechCallback = null
+                callback(
+                    Result.failure(
+                        UnsupportedOperationException(
+                            "No on-device/system speech recognizer available on this phone.",
+                        ),
+                    ),
+                )
+                return@runOnUiThread
+            }
+
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(
+                object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) = Unit
+                    override fun onBeginningOfSpeech() = Unit
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() = Unit
+                    override fun onPartialResults(partialResults: Bundle?) = Unit
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+
+                    override fun onResults(results: Bundle?) {
+                        val cb = pendingSpeechCallback.also { pendingSpeechCallback = null }
+                        val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()
+                            .orEmpty()
+                        recognizer.destroy()
+                        if (speechRecognizer === recognizer) speechRecognizer = null
+                        cb?.invoke(Result.success(spoken))
+                    }
+
+                    override fun onError(error: Int) {
+                        val cb = pendingSpeechCallback.also { pendingSpeechCallback = null }
+                        recognizer.destroy()
+                        if (speechRecognizer === recognizer) speechRecognizer = null
+                        val reason = when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized. Speak clearly and try again."
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard before timeout."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                            else -> "Speech recognizer error ($error)."
+                        }
+                        cb?.invoke(Result.failure(IllegalStateException(reason)))
+                    }
+                },
+            )
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                )
+                if (localeTag.isNotBlank()) {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+                }
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            recognizer.startListening(intent)
+        }
+    }
+
     private fun launchDocumentPicker(
         mime: String,
         code: Int,
@@ -129,6 +233,7 @@ class MainActivity : FlutterActivity() {
             pickVideoRequestCode -> pendingPickVideoCallback.also { pendingPickVideoCallback = null }
             pickAudioRequestCode -> pendingPickAudioCallback.also { pendingPickAudioCallback = null }
             pickImageRequestCode -> pendingPickImageCallback.also { pendingPickImageCallback = null }
+            pickTextRequestCode -> pendingPickTextCallback.also { pendingPickTextCallback = null }
             else -> return
         } ?: return
 
@@ -151,6 +256,15 @@ class MainActivity : FlutterActivity() {
                         outFile.outputStream().use { output -> input.copyTo(output) }
                     }
                     callback(Result.success(outFile.absolutePath))
+                } catch (e: Exception) {
+                    callback(Result.failure(e))
+                }
+            } else if (requestCode == pickTextRequestCode) {
+                try {
+                    val text = contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                    callback(Result.success(text))
                 } catch (e: Exception) {
                     callback(Result.failure(e))
                 }
@@ -225,6 +339,13 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         volumeShutterEnabled = false
         hardwareEventsApi = null
+        pendingSpeechCallback = null
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        } finally {
+            speechRecognizer = null
+        }
         mediaCompositor?.cancelExport()
         mediaCompositor = null
         cameraController?.releaseAll()

@@ -50,6 +50,51 @@ class MediaToolsController(private val context: Context) {
         File(mediaRootDir, "scripts").apply { mkdirs() }
     }
 
+    private val backupsDir: File by lazy {
+        File(mediaRootDir, "Backups").apply { mkdirs() }
+    }
+
+    private val prefs by lazy {
+        context.applicationContext.getSharedPreferences(
+            "creator_camera_app_prefs",
+            Context.MODE_PRIVATE,
+        )
+    }
+
+    fun saveAppPrefsJson(json: String) {
+        prefs.edit().putString("app_prefs_json", json).apply()
+    }
+
+    fun loadAppPrefsJson(): String? {
+        return prefs.getString("app_prefs_json", null)
+    }
+
+    fun shareTextFile(fileName: String, content: String) {
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val file = File(backupsDir, safeName)
+        file.writeText(content, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val mime = when {
+            safeName.endsWith(".json", true) -> "application/json"
+            safeName.endsWith(".srt", true) -> "application/x-subrip"
+            else -> "text/plain"
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, "Export $safeName").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
     fun getVideoMetadata(path: String): WireVideoMetadata {
         val isContentUri = path.startsWith("content://")
         val file = if (!isContentUri) File(path) else null

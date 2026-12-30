@@ -150,6 +150,31 @@ void main() {
     },
   );
 
+  testWidgets('ProTrimPanel clamps edge durations safely without RangeError', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProTrimPanel(
+            primaryDurationMs: 600,
+            primaryStartMs: 900,
+            primaryEndMs: 500,
+            secondaryDurationMs: 800,
+            secondaryStartMs: 750,
+            secondaryEndMs: 0,
+            onPrimaryChanged: (_, _) {},
+            onSecondaryChanged: (_, _) {},
+            onReset: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Main Clip'), findsOneWidget);
+    expect(find.text('Overlay Clip'), findsOneWidget);
+  });
+
   testWidgets('ThermalWarningBanner appears only for thermal status >= 2', (
     tester,
   ) async {

@@ -106,9 +106,9 @@ class _CreatorShellScaffold extends ConsumerWidget {
             label: 'Projects',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome, color: Color(0xFFFFB300)),
-            label: 'AI Studio',
+            icon: Icon(Icons.auto_fix_high_outlined),
+            selectedIcon: Icon(Icons.auto_fix_high, color: Color(0xFFFFB300)),
+            label: 'Studio',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),

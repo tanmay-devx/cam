@@ -50,6 +50,7 @@ private class NativeVideoPlayerView(
 
     private var player: MediaPlayer? = null
     private var prepared: Boolean = false
+    private var lastError: String? = null
     private var videoWidth: Int = 0
     private var videoHeight: Int = 0
 
@@ -113,6 +114,7 @@ private class NativeVideoPlayerView(
                             "durationMs" to (if (prepared) player?.duration ?: 0 else 0),
                             "isPlaying" to (prepared && player?.isPlaying == true),
                             "prepared" to prepared,
+                            "error" to lastError,
                         ),
                     )
                 }
@@ -147,12 +149,19 @@ private class NativeVideoPlayerView(
                 }
                 setOnPreparedListener {
                     prepared = true
+                    lastError = null
                     if (autoPlay) it.start()
+                }
+                setOnErrorListener { _, what, extra ->
+                    prepared = false
+                    lastError = "Playback error (code $what/$extra)"
+                    true
                 }
                 prepareAsync()
             }
             player = mp
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            lastError = e.message ?: "Failed to initialize video player"
             releasePlayer()
         }
     }

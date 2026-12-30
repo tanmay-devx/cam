@@ -14,6 +14,8 @@ class CameraEngineHostApiImpl(
     private val videoPicker: ((Result<String?>) -> Unit) -> Unit,
     private val audioPicker: ((Result<String?>) -> Unit) -> Unit,
     private val imagePicker: ((Result<String?>) -> Unit) -> Unit,
+    private val textFilePicker: ((Result<String?>) -> Unit) -> Unit,
+    private val speechDictator: (String, (Result<String>) -> Unit) -> Unit,
     private val permissionRequester: ((Result<WirePermissionStatus>) -> Unit) -> Unit,
 ) : CameraEngineHostApi {
 
@@ -299,6 +301,26 @@ class CameraEngineHostApiImpl(
 
     override fun pickImageFile(callback: (Result<String?>) -> Unit) {
         imagePicker(callback)
+    }
+
+    override fun saveAppPrefsJson(json: String) {
+        mediaTools.saveAppPrefsJson(json)
+    }
+
+    override fun loadAppPrefsJson(): String? {
+        return mediaTools.loadAppPrefsJson()
+    }
+
+    override fun shareTextFile(fileName: String, content: String) {
+        mediaTools.shareTextFile(fileName, content)
+    }
+
+    override fun pickTextFileContent(callback: (Result<String?>) -> Unit) {
+        textFilePicker(callback)
+    }
+
+    override fun dictateSpeechOnce(localeTag: String, callback: (Result<String>) -> Unit) {
+        speechDictator(localeTag, callback)
     }
 
     private fun <T> Result<T>.mapError(code: String): Result<T> {

@@ -320,40 +320,44 @@ class MediaCompositor(private val context: Context) {
             .setImageDurationMs(durationMs)
             .build()
 
+        val colorEffects = buildColorEffectsForPreset(request.filterPreset)
+        val bgEffects = mutableListOf<Effect>(
+            Presentation.createForWidthAndHeight(
+                outW,
+                outH,
+                Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+            ),
+        ).apply {
+            addAll(colorEffects)
+            buildTextOverlayEffect(request.textOverlays, yShiftHalf = 0)?.let { add(it) }
+        }
+
         val backgroundItem = EditedMediaItem.Builder(photoMediaItem)
             .setFrameRate(30)
-            .setEffects(
-                Effects(
-                    emptyList(),
-                    listOf(
-                        Presentation.createForWidthAndHeight(
-                            outW,
-                            outH,
-                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                        ),
-                    ),
-                ),
-            )
+            .setEffects(Effects(emptyList(), bgEffects))
             .build()
 
-        val overlayEffects = if (request.isCircle) {
-            val sq = minOf(outW, outH)
-            listOf(
-                Presentation.createForWidthAndHeight(
-                    sq,
-                    sq,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                ),
-                CircleMaskEffect(),
-            )
-        } else {
-            listOf(
-                Presentation.createForWidthAndHeight(
-                    outW,
-                    outH,
-                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
-                ),
-            )
+        val overlayEffects = mutableListOf<Effect>().apply {
+            if (request.isCircle) {
+                val sq = minOf(outW, outH)
+                add(
+                    Presentation.createForWidthAndHeight(
+                        sq,
+                        sq,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                    ),
+                )
+                add(CircleMaskEffect())
+            } else {
+                add(
+                    Presentation.createForWidthAndHeight(
+                        outW,
+                        outH,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                    ),
+                )
+            }
+            addAll(colorEffects)
         }
 
         val reactionItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(reactionFile)))
@@ -932,6 +936,19 @@ class MediaCompositor(private val context: Context) {
             } catch (_: Exception) {
                 // Safe teardown.
             }
+        }
+    }
+
+    private fun buildColorEffectsForPreset(preset: String): List<Effect> {
+        return when (preset) {
+            "mono" -> listOf(HslAdjustment.Builder().adjustSaturation(-100f).build())
+            "warm" -> listOf(HslAdjustment.Builder().adjustHue(-10f).adjustSaturation(12f).build())
+            "cool" -> listOf(HslAdjustment.Builder().adjustHue(12f).adjustSaturation(-5f).build())
+            "vivid" -> listOf(
+                Contrast(0.10f),
+                HslAdjustment.Builder().adjustSaturation(28f).build(),
+            )
+            else -> emptyList()
         }
     }
 

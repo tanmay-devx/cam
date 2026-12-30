@@ -933,7 +933,9 @@ data class WireFreezeFrameExportRequest (
   val isCircle: Boolean,
   val muteReactionAudio: Boolean,
   val outputWidth: Long,
-  val outputHeight: Long
+  val outputHeight: Long,
+  val filterPreset: String,
+  val textOverlays: List<WireTextOverlaySpec>
 )
  {
   companion object {
@@ -947,7 +949,9 @@ data class WireFreezeFrameExportRequest (
       val muteReactionAudio = pigeonVar_list[6] as Boolean
       val outputWidth = pigeonVar_list[7] as Long
       val outputHeight = pigeonVar_list[8] as Long
-      return WireFreezeFrameExportRequest(backgroundPhotoPath, reactionVideoPath, normalizedX, normalizedY, scale, isCircle, muteReactionAudio, outputWidth, outputHeight)
+      val filterPreset = pigeonVar_list[9] as String
+      val textOverlays = pigeonVar_list[10] as List<WireTextOverlaySpec>
+      return WireFreezeFrameExportRequest(backgroundPhotoPath, reactionVideoPath, normalizedX, normalizedY, scale, isCircle, muteReactionAudio, outputWidth, outputHeight, filterPreset, textOverlays)
     }
   }
   fun toList(): List<Any?> {
@@ -961,6 +965,8 @@ data class WireFreezeFrameExportRequest (
       muteReactionAudio,
       outputWidth,
       outputHeight,
+      filterPreset,
+      textOverlays,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -971,7 +977,7 @@ data class WireFreezeFrameExportRequest (
       return true
     }
     val other = other as WireFreezeFrameExportRequest
-    return CameraApiPigeonUtils.deepEquals(this.backgroundPhotoPath, other.backgroundPhotoPath) && CameraApiPigeonUtils.deepEquals(this.reactionVideoPath, other.reactionVideoPath) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.muteReactionAudio, other.muteReactionAudio) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight)
+    return CameraApiPigeonUtils.deepEquals(this.backgroundPhotoPath, other.backgroundPhotoPath) && CameraApiPigeonUtils.deepEquals(this.reactionVideoPath, other.reactionVideoPath) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.scale, other.scale) && CameraApiPigeonUtils.deepEquals(this.isCircle, other.isCircle) && CameraApiPigeonUtils.deepEquals(this.muteReactionAudio, other.muteReactionAudio) && CameraApiPigeonUtils.deepEquals(this.outputWidth, other.outputWidth) && CameraApiPigeonUtils.deepEquals(this.outputHeight, other.outputHeight) && CameraApiPigeonUtils.deepEquals(this.filterPreset, other.filterPreset) && CameraApiPigeonUtils.deepEquals(this.textOverlays, other.textOverlays)
   }
 
   override fun hashCode(): Int {
@@ -985,10 +991,12 @@ data class WireFreezeFrameExportRequest (
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.muteReactionAudio)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputWidth)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.outputHeight)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.filterPreset)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.textOverlays)
     return result
   }
   override fun toString(): String {
-    return "WireFreezeFrameExportRequest(backgroundPhotoPath=$backgroundPhotoPath, reactionVideoPath=$reactionVideoPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, muteReactionAudio=$muteReactionAudio, outputWidth=$outputWidth, outputHeight=$outputHeight)"
+    return "WireFreezeFrameExportRequest(backgroundPhotoPath=$backgroundPhotoPath, reactionVideoPath=$reactionVideoPath, normalizedX=$normalizedX, normalizedY=$normalizedY, scale=$scale, isCircle=$isCircle, muteReactionAudio=$muteReactionAudio, outputWidth=$outputWidth, outputHeight=$outputHeight, filterPreset=$filterPreset, textOverlays=$textOverlays)"
   }
 }
 
@@ -1834,6 +1842,16 @@ interface CameraEngineHostApi {
   fun getThermalStatus(): Long
   /** Opens Android image picker and returns a readable local file path for freeze-frame import. */
   fun pickImageFile(callback: (Result<String?>) -> Unit)
+  /** Persists local app preferences JSON in Android SharedPreferences. */
+  fun saveAppPrefsJson(json: String)
+  /** Loads persisted local app preferences JSON (or null if unset). */
+  fun loadAppPrefsJson(): String?
+  /** Writes a text/JSON/SRT file into local CreatorCamera/Backups and opens Share Sheet. */
+  fun shareTextFile(fileName: String, content: String)
+  /** Opens Android document picker to read a local .json or .srt text file offline. */
+  fun pickTextFileContent(callback: (Result<String?>) -> Unit)
+  /** Captures one spoken phrase using Android's on-device SpeechRecognizer (zero cloud). */
+  fun dictateSpeechOnce(localeTag: String, callback: (Result<String>) -> Unit)
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -2645,6 +2663,96 @@ interface CameraEngineHostApi {
         if (api != null) {
           channel.setMessageHandler { _, reply ->
             api.pickImageFile{ result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.saveAppPrefsJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val jsonArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.saveAppPrefsJson(jsonArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.loadAppPrefsJson$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.loadAppPrefsJson())
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.shareTextFile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val fileNameArg = args[0] as String
+            val contentArg = args[1] as String
+            val wrapped: List<Any?> = try {
+              api.shareTextFile(fileNameArg, contentArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              CameraApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickTextFileContent$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.pickTextFileContent{ result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.dictateSpeechOnce$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val localeTagArg = args[0] as String
+            api.dictateSpeechOnce(localeTagArg) { result: Result<String> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(CameraApiPigeonUtils.wrapError(error))

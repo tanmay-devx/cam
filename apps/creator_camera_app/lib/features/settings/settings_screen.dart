@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_providers.dart';
-import '../ai_studio/creator_api_client.dart';
 import '../gallery/gallery_screen.dart';
 import 'device_capabilities_screen.dart';
 
@@ -69,30 +70,38 @@ class SettingsScreen extends ConsumerWidget {
                       ChoiceChip(
                         label: const Text('1080p'),
                         selected: prefs.preferredHeight == 1080,
-                        onSelected: (_) => ref
-                            .read(cameraPreferencesProvider.notifier)
-                            .state = prefs.copyWith(preferredHeight: 1080),
+                        onSelected: (_) => unawaited(
+                          ref
+                              .read(cameraPreferencesProvider.notifier)
+                              .setResolution(1080),
+                        ),
                       ),
                       ChoiceChip(
                         label: const Text('720p'),
                         selected: prefs.preferredHeight == 720,
-                        onSelected: (_) => ref
-                            .read(cameraPreferencesProvider.notifier)
-                            .state = prefs.copyWith(preferredHeight: 720),
+                        onSelected: (_) => unawaited(
+                          ref
+                              .read(cameraPreferencesProvider.notifier)
+                              .setResolution(720),
+                        ),
                       ),
                       ChoiceChip(
                         label: const Text('30 FPS'),
                         selected: prefs.preferredFps == 30,
-                        onSelected: (_) => ref
-                            .read(cameraPreferencesProvider.notifier)
-                            .state = prefs.copyWith(preferredFps: 30),
+                        onSelected: (_) => unawaited(
+                          ref
+                              .read(cameraPreferencesProvider.notifier)
+                              .setFps(30),
+                        ),
                       ),
                       ChoiceChip(
                         label: const Text('24 FPS'),
                         selected: prefs.preferredFps == 24,
-                        onSelected: (_) => ref
-                            .read(cameraPreferencesProvider.notifier)
-                            .state = prefs.copyWith(preferredFps: 24),
+                        onSelected: (_) => unawaited(
+                          ref
+                              .read(cameraPreferencesProvider.notifier)
+                              .setFps(24),
+                        ),
                       ),
                     ],
                   ),
@@ -147,86 +156,12 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
-          Text(
-            'Cloud Backend & AI Server',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Card(
+          const Card(
             child: ListTile(
-              leading: const Icon(Icons.cloud_sync, color: Color(0xFFFFB300)),
-              title: const Text('NestJS Backend URL'),
-              subtitle: Text(ref.watch(backendSettingsProvider).baseUrl),
-              trailing: const Icon(Icons.edit),
-              onTap: () async {
-                final cfg = ref.read(backendSettingsProvider);
-                final ctrl = TextEditingController(text: cfg.baseUrl);
-                final next = await showDialog<String>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Backend API URL'),
-                    content: TextField(
-                      controller: ctrl,
-                      decoration: const InputDecoration(
-                        hintText: 'http://127.0.0.1:3000/api/v1',
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () =>
-                            Navigator.of(ctx).pop(ctrl.text.trim()),
-                        child: const Text('Save'),
-                      ),
-                    ],
-                  ),
-                );
-                ctrl.dispose();
-                if (next != null && next.isNotEmpty) {
-                  ref.read(backendSettingsProvider.notifier).state = cfg
-                      .copyWith(baseUrl: next);
-                }
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.health_and_safety, color: Color(0xFFFFB300)),
-              title: const Text('Test Backend Connection'),
-              subtitle: const Text('Verify Postgres, Redis & AI provider keys'),
-              onTap: () async {
-                final cfg = ref.read(backendSettingsProvider);
-                final report = await CreatorApiClient(
-                  baseUrl: cfg.baseUrl,
-                  bearerToken: cfg.bearerToken,
-                  devUserId: cfg.devUserId,
-                ).checkHealth();
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        report.reachable
-                            ? 'Online — DB: ${report.database}, Redis: ${report.redis}, AI Scripts: ${report.aiScriptConfigured}, Whisper: ${report.aiCaptionsConfigured}'
-                            : 'Unreachable: ${report.errorMessage}',
-                      ),
-                    ),
-                  );
-              },
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.palette, color: Color(0xFFFFB300)),
-              title: const Text('Creator Camera v1.0.0'),
-              subtitle: const Text(
-                'Dark-first offline-first Creator Studio (Android Camera2 + Media3)',
+              leading: Icon(Icons.verified_user, color: Color(0xFFFFB300)),
+              title: Text('Creator Camera v1.0.0'),
+              subtitle: Text(
+                '100% On-Device • Zero Sign-In • Zero Cloud Required',
               ),
             ),
           ),

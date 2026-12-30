@@ -917,6 +917,8 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
   var muteReactionAudio: Bool
   var outputWidth: Int64
   var outputHeight: Int64
+  var filterPreset: String
+  var textOverlays: [WireTextOverlaySpec]
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -930,6 +932,8 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
     let muteReactionAudio = pigeonVar_list[6] as! Bool
     let outputWidth = pigeonVar_list[7] as! Int64
     let outputHeight = pigeonVar_list[8] as! Int64
+    let filterPreset = pigeonVar_list[9] as! String
+    let textOverlays = pigeonVar_list[10] as! [WireTextOverlaySpec]
 
     return WireFreezeFrameExportRequest(
       backgroundPhotoPath: backgroundPhotoPath,
@@ -940,7 +944,9 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
       isCircle: isCircle,
       muteReactionAudio: muteReactionAudio,
       outputWidth: outputWidth,
-      outputHeight: outputHeight
+      outputHeight: outputHeight,
+      filterPreset: filterPreset,
+      textOverlays: textOverlays
     )
   }
   func toList() -> [Any?] {
@@ -954,13 +960,15 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
       muteReactionAudio,
       outputWidth,
       outputHeight,
+      filterPreset,
+      textOverlays,
     ]
   }
   static func == (lhs: WireFreezeFrameExportRequest, rhs: WireFreezeFrameExportRequest) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return CameraApiPigeonInternal.deepEquals(lhs.backgroundPhotoPath, rhs.backgroundPhotoPath) && CameraApiPigeonInternal.deepEquals(lhs.reactionVideoPath, rhs.reactionVideoPath) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.muteReactionAudio, rhs.muteReactionAudio) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight)
+    return CameraApiPigeonInternal.deepEquals(lhs.backgroundPhotoPath, rhs.backgroundPhotoPath) && CameraApiPigeonInternal.deepEquals(lhs.reactionVideoPath, rhs.reactionVideoPath) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && CameraApiPigeonInternal.deepEquals(lhs.isCircle, rhs.isCircle) && CameraApiPigeonInternal.deepEquals(lhs.muteReactionAudio, rhs.muteReactionAudio) && CameraApiPigeonInternal.deepEquals(lhs.outputWidth, rhs.outputWidth) && CameraApiPigeonInternal.deepEquals(lhs.outputHeight, rhs.outputHeight) && CameraApiPigeonInternal.deepEquals(lhs.filterPreset, rhs.filterPreset) && CameraApiPigeonInternal.deepEquals(lhs.textOverlays, rhs.textOverlays)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -974,10 +982,12 @@ struct WireFreezeFrameExportRequest: Hashable, CustomStringConvertible {
     CameraApiPigeonInternal.deepHash(value: muteReactionAudio, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: outputWidth, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: outputHeight, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: filterPreset, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: textOverlays, hasher: &hasher)
   }
 
   public var description: String {
-    return "WireFreezeFrameExportRequest(backgroundPhotoPath: \(String(describing: backgroundPhotoPath)), reactionVideoPath: \(String(describing: reactionVideoPath)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), isCircle: \(String(describing: isCircle)), muteReactionAudio: \(String(describing: muteReactionAudio)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)))"
+    return "WireFreezeFrameExportRequest(backgroundPhotoPath: \(String(describing: backgroundPhotoPath)), reactionVideoPath: \(String(describing: reactionVideoPath)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), scale: \(String(describing: scale)), isCircle: \(String(describing: isCircle)), muteReactionAudio: \(String(describing: muteReactionAudio)), outputWidth: \(String(describing: outputWidth)), outputHeight: \(String(describing: outputHeight)), filterPreset: \(String(describing: filterPreset)), textOverlays: \(String(describing: textOverlays)))"
   }
 }
 
@@ -1804,6 +1814,16 @@ protocol CameraEngineHostApi {
   func getThermalStatus() throws -> Int64
   /// Opens Android image picker and returns a readable local file path for freeze-frame import.
   func pickImageFile(completion: @escaping (Result<String?, Error>) -> Void)
+  /// Persists local app preferences JSON in Android SharedPreferences.
+  func saveAppPrefsJson(json: String) throws
+  /// Loads persisted local app preferences JSON (or null if unset).
+  func loadAppPrefsJson() throws -> String?
+  /// Writes a text/JSON/SRT file into local CreatorCamera/Backups and opens Share Sheet.
+  func shareTextFile(fileName: String, content: String) throws
+  /// Opens Android document picker to read a local .json or .srt text file offline.
+  func pickTextFileContent(completion: @escaping (Result<String?, Error>) -> Void)
+  /// Captures one spoken phrase using Android's on-device SpeechRecognizer (zero cloud).
+  func dictateSpeechOnce(localeTag: String, completion: @escaping (Result<String, Error>) -> Void)
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -2551,6 +2571,87 @@ class CameraEngineHostApiSetup {
       }
     } else {
       pickImageFileChannel.setMessageHandler(nil)
+    }
+    /// Persists local app preferences JSON in Android SharedPreferences.
+    let saveAppPrefsJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.saveAppPrefsJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveAppPrefsJsonChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let jsonArg = args[0] as! String
+        do {
+          try api.saveAppPrefsJson(json: jsonArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      saveAppPrefsJsonChannel.setMessageHandler(nil)
+    }
+    /// Loads persisted local app preferences JSON (or null if unset).
+    let loadAppPrefsJsonChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.loadAppPrefsJson\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      loadAppPrefsJsonChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.loadAppPrefsJson()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      loadAppPrefsJsonChannel.setMessageHandler(nil)
+    }
+    /// Writes a text/JSON/SRT file into local CreatorCamera/Backups and opens Share Sheet.
+    let shareTextFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.shareTextFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareTextFileChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let fileNameArg = args[0] as! String
+        let contentArg = args[1] as! String
+        do {
+          try api.shareTextFile(fileName: fileNameArg, content: contentArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareTextFileChannel.setMessageHandler(nil)
+    }
+    /// Opens Android document picker to read a local .json or .srt text file offline.
+    let pickTextFileContentChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickTextFileContent\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pickTextFileContentChannel.setMessageHandler { _, reply in
+        api.pickTextFileContent { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      pickTextFileContentChannel.setMessageHandler(nil)
+    }
+    /// Captures one spoken phrase using Android's on-device SpeechRecognizer (zero cloud).
+    let dictateSpeechOnceChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.dictateSpeechOnce\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      dictateSpeechOnceChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let localeTagArg = args[0] as! String
+        api.dictateSpeechOnce(localeTag: localeTagArg) { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      dictateSpeechOnceChannel.setMessageHandler(nil)
     }
   }
 }

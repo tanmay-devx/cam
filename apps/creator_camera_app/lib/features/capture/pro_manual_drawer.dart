@@ -315,6 +315,8 @@ class LensSelectorBar extends StatelessWidget {
     required this.supportsConcurrentDual,
     required this.onSelectLens,
     required this.onDualTap,
+    this.showPro = false,
+    this.onTogglePro,
   });
 
   final List<CameraLensOption> lenses;
@@ -322,6 +324,8 @@ class LensSelectorBar extends StatelessWidget {
   final bool supportsConcurrentDual;
   final ValueChanged<CameraLensOption> onSelectLens;
   final VoidCallback onDualTap;
+  final bool showPro;
+  final VoidCallback? onTogglePro;
 
   @override
   Widget build(BuildContext context) {
@@ -394,6 +398,33 @@ class LensSelectorBar extends StatelessWidget {
               ),
             ),
           ),
+          if (onTogglePro != null) ...[
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: onTogglePro,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: showPro ? Colors.amber : Colors.black54,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: showPro ? Colors.amber : Colors.white24,
+                  ),
+                ),
+                child: Text(
+                  'PRO',
+                  style: TextStyle(
+                    color: showPro ? Colors.black : Colors.amber,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:camera_engine/camera_engine.dart';
@@ -8,7 +9,6 @@ import 'package:project_model/project_model.dart';
 
 import '../../app/app_providers.dart';
 import '../ai_studio/caption_editor_screen.dart';
-import '../ai_studio/creator_api_client.dart';
 import '../editor/dual_photo_editor_screen.dart';
 import '../editor/dual_video_editor_screen.dart';
 import '../editor/freeze_frame_editor_screen.dart';
@@ -101,26 +101,39 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     await ref.read(projectsProvider.notifier).renameProject(project, newTitle);
   }
 
-  Future<void> _syncProjectToCloud(MediaProject project) async {
-    final cfg = ref.read(backendSettingsProvider);
-    final api = CreatorApiClient(
-      baseUrl: cfg.baseUrl,
-      bearerToken: cfg.bearerToken,
-      devUserId: cfg.devUserId,
-    );
+  Future<void> _exportProjectBackup(MediaProject project) async {
     try {
-      await api.syncProject(project);
+      await _client.shareTextFile(
+        '${project.id}.creator.json',
+        const JsonEncoder.withIndent('  ').convert(project.toJson()),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Backup export failed: $e')));
+    }
+  }
+
+  Future<void> _importProjectBackup() async {
+    try {
+      final raw = await _client.pickTextFileContent();
+      if (!mounted || raw == null || raw.trim().isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, Object?>;
+      final imported = MediaProject.fromJson(decoded);
+      await _client.saveProjectJson(imported.id, jsonEncode(imported.toJson()));
+      await _reload();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(content: Text('Synced "${project.title}" to backend.')),
+          SnackBar(content: Text('Restored project "${imported.title}".')),
         );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text('Cloud sync failed: $e')));
+        ..showSnackBar(SnackBar(content: Text('Invalid backup JSON: $e')));
     }
   }
 
@@ -335,6 +348,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             ],
           ),
           IconButton(
+            tooltip: 'Import project backup (.json)',
+            icon: const Icon(Icons.restore_page),
+            onPressed: _importProjectBackup,
+          ),
+          IconButton(
             tooltip: 'Refresh projects',
             icon: const Icon(Icons.refresh),
             onPressed: _reload,
@@ -495,13 +513,16 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
             } else if (action == 'duplicate') {
               unawaited(_duplicateProject(project));
             } else if (action == 'captions') {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => CaptionEditorScreen(initialProject: project),
+              unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        CaptionEditorScreen(initialProject: project),
+                  ),
                 ),
               );
-            } else if (action == 'sync') {
-              unawaited(_syncProjectToCloud(project));
+            } else if (action == 'backup') {
+              unawaited(_exportProjectBackup(project));
             } else if (action == 'delete') {
               unawaited(_deleteProject(project, allProjects));
             }
@@ -514,7 +535,10 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
                 value: 'captions',
                 child: Text('Captions (.srt)'),
               ),
-            const PopupMenuItem(value: 'sync', child: Text('Sync to Cloud')),
+            const PopupMenuItem(
+              value: 'backup',
+              child: Text('Export Backup (.json)'),
+            ),
             const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),

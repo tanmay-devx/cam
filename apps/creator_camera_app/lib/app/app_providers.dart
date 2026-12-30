@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,39 +32,62 @@ final class CameraPreferences {
         preferredHeight: preferredHeight ?? this.preferredHeight,
         preferredFps: preferredFps ?? this.preferredFps,
       );
-}
 
-final cameraPreferencesProvider = StateProvider<CameraPreferences>(
-  (ref) => const CameraPreferences(),
-);
+  Map<String, Object?> toJson() => {
+        'preferredHeight': preferredHeight,
+        'preferredFps': preferredFps,
+      };
 
-/// Configurable Milestone H NestJS backend connection settings.
-final class BackendSettings {
-  const BackendSettings({
-    this.baseUrl = 'http://127.0.0.1:3000/api/v1',
-    this.bearerToken = '',
-    this.devUserId = 'local-creator-dev',
-  });
-
-  final String baseUrl;
-  final String bearerToken;
-  final String devUserId;
-
-  BackendSettings copyWith({
-    String? baseUrl,
-    String? bearerToken,
-    String? devUserId,
-  }) =>
-      BackendSettings(
-        baseUrl: baseUrl ?? this.baseUrl,
-        bearerToken: bearerToken ?? this.bearerToken,
-        devUserId: devUserId ?? this.devUserId,
+  static CameraPreferences fromJson(Map<String, Object?> json) =>
+      CameraPreferences(
+        preferredHeight: (json['preferredHeight'] as num?)?.toInt() ?? 1080,
+        preferredFps: (json['preferredFps'] as num?)?.toInt() ?? 30,
       );
 }
 
-final backendSettingsProvider = StateProvider<BackendSettings>(
-  (ref) => const BackendSettings(),
+final cameraPreferencesProvider =
+    NotifierProvider<CameraPreferencesNotifier, CameraPreferences>(
+  CameraPreferencesNotifier.new,
 );
+
+class CameraPreferencesNotifier extends Notifier<CameraPreferences> {
+  @override
+  CameraPreferences build() {
+    unawaited(_loadSaved());
+    return const CameraPreferences();
+  }
+
+  Future<void> _loadSaved() async {
+    try {
+      final raw = await ref.read(cameraEngineClientProvider).loadAppPrefsJson();
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, Object?>;
+      state = CameraPreferences.fromJson(decoded);
+    } catch (_) {
+      // Safe fallback in widget tests or first launch.
+    }
+  }
+
+  Future<void> setResolution(int height) async {
+    state = state.copyWith(preferredHeight: height);
+    await _persist();
+  }
+
+  Future<void> setFps(int fps) async {
+    state = state.copyWith(preferredFps: fps);
+    await _persist();
+  }
+
+  Future<void> _persist() async {
+    try {
+      await ref
+          .read(cameraEngineClientProvider)
+          .saveAppPrefsJson(jsonEncode(state.toJson()));
+    } catch (_) {
+      // Safe ignore in tests without platform channel.
+    }
+  }
+}
 
 /// Reactive repository of offline [MediaProject] JSON documents.
 final projectsProvider =

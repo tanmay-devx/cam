@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
 import 'export_screen.dart';
+import 'pro_editor_panels.dart';
 
 /// Freeze-frame photo background + draggable/resizable live reaction video editor.
 class FreezeFrameEditorScreen extends StatefulWidget {
@@ -40,6 +42,8 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
 
   late final String _projectId;
   late PipOverlaySettings _overlay;
+  late String _filterPreset;
+  late List<TextOverlayItem> _textOverlays;
   bool _isPlaying = true;
   bool _muteAudio = false;
   int _positionMs = 0;
@@ -61,6 +65,10 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
           scale: 0.32,
           shape: OverlayShape.circle,
         );
+    _filterPreset = widget.existingProject?.adjustments.filterPreset ?? 'none';
+    _textOverlays = List<TextOverlayItem>.from(
+      widget.existingProject?.textOverlays ?? const [],
+    );
     _muteAudio = _overlay.audioSource == AudioSourceMix.primaryOnly;
     unawaited(_loadMetaAndSave());
   }
@@ -104,6 +112,9 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
             ? AudioSourceMix.primaryOnly
             : AudioSourceMix.secondaryOnly,
       ),
+      adjustments: VideoAdjustments(filterPreset: _filterPreset),
+      textOverlays: _textOverlays,
+      captions: widget.existingProject?.captions ?? const [],
       exportSettings: ExportSettings(
         width: _outputWidth,
         height: _outputHeight,
@@ -200,6 +211,45 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
     });
   }
 
+  Future<void> _addTextOverlay() async {
+    final ctrl = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Text / Title'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(hintText: 'e.g. Reaction time!'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (text == null || text.isEmpty || !mounted) return;
+    setState(() {
+      _textOverlays.add(
+        TextOverlayItem(
+          id: 'frz_txt_${DateTime.now().millisecondsSinceEpoch}',
+          text: text,
+          normalizedX: 0.5,
+          normalizedY: 0.22,
+        ),
+      );
+    });
+    unawaited(_persistProject());
+  }
+
   Future<void> _openExport() async {
     await _persistProject();
     await _reactionChannel?.invokeMethod<void>('pause');
@@ -217,6 +267,21 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
             muteReactionAudio: _muteAudio,
             outputWidth: _outputWidth,
             outputHeight: _outputHeight,
+            filterPreset: _filterPreset,
+            textOverlays: _textOverlays
+                .map(
+                  (t) => TextOverlaySpec(
+                    text: t.text,
+                    normalizedX: t.normalizedX,
+                    normalizedY: t.normalizedY,
+                    fontSize: t.fontSize,
+                    colorValue: t.colorValue,
+                    backgroundColorValue: t.backgroundColorValue,
+                    startMs: t.startMs,
+                    endMs: t.endMs,
+                  ),
+                )
+                .toList(growable: false),
           ),
         ),
       ),
@@ -237,6 +302,7 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -271,68 +337,166 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    Image.file(
-                      File(widget.backgroundPhotoPath),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const ColoredBox(
-                        color: Color(0xFF1B1B20),
-                        child: Center(
-                          child: Text(
-                            'Background photo missing.',
-                            style: TextStyle(color: Colors.white70),
+                    Builder(
+                      builder: (_) {
+                        final content = Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.file(
+                              File(widget.backgroundPhotoPath),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const ColoredBox(
+                                color: Color(0xFF1B1B20),
+                                child: Center(
+                                  child: Text(
+                                    'Background photo missing.',
+                                    style: TextStyle(color: Colors.white70),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: left,
+                              top: top,
+                              width: pipW,
+                              height: pipH,
+                              child: GestureDetector(
+                                onPanUpdate: (details) {
+                                  final nx =
+                                      ((left + details.delta.dx) /
+                                              math.max(1.0, canvasW))
+                                          .clamp(
+                                            0.0,
+                                            (1.0 - _overlay.scale)
+                                                .clamp(0.0, 1.0),
+                                          );
+                                  final ny =
+                                      ((top + details.delta.dy) /
+                                              math.max(1.0, canvasH))
+                                          .clamp(
+                                            0.0,
+                                            ((canvasH - pipH) /
+                                                    math.max(1.0, canvasH))
+                                                .clamp(0.0, 1.0),
+                                          );
+                                  setState(() {
+                                    _overlay = _overlay.copyWith(
+                                      normalizedX: nx,
+                                      normalizedY: ny,
+                                    );
+                                  });
+                                },
+                                onPanEnd: (_) => unawaited(_persistProject()),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    shape: isCircle
+                                        ? BoxShape.circle
+                                        : BoxShape.rectangle,
+                                    borderRadius: isCircle
+                                        ? null
+                                        : BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: Colors.amber,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child:
+                                      defaultTargetPlatform ==
+                                          TargetPlatform.android
+                                      ? AndroidView(
+                                          viewType:
+                                              'com.creatorcamera/video_player',
+                                          creationParams: <String, Object?>{
+                                            'path': widget.reactionVideoPath,
+                                            'muted': _muteAudio,
+                                            'looping': true,
+                                            'autoPlay': true,
+                                          },
+                                          creationParamsCodec:
+                                              const StandardMessageCodec(),
+                                          onPlatformViewCreated:
+                                              _onReactionCreated,
+                                        )
+                                      : const ColoredBox(color: Colors.white12),
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                        if (_filterPreset == 'none') return content;
+                        return ColorFiltered(
+                          colorFilter: ColorFilter.matrix(
+                            buildVideoColorMatrix(
+                              VideoAdjustments(filterPreset: _filterPreset),
+                            ),
+                          ),
+                          child: content,
+                        );
+                      },
+                    ),
+                    for (var i = 0; i < _textOverlays.length; i++)
+                      if ((_textOverlays[i].startMs <= 0 &&
+                              _textOverlays[i].endMs <= 0) ||
+                          (_positionMs >= _textOverlays[i].startMs &&
+                              (_textOverlays[i].endMs <= 0 ||
+                                  _positionMs <= _textOverlays[i].endMs)))
+                        Positioned(
+                          left: (_textOverlays[i].normalizedX * canvasW).clamp(
+                            16.0,
+                            math.max(16.0, canvasW - 16.0),
+                          ),
+                          top: (_textOverlays[i].normalizedY * canvasH).clamp(
+                            16.0,
+                            math.max(16.0, canvasH - 16.0),
+                          ),
+                          child: FractionalTranslation(
+                            translation: const Offset(-0.5, -0.5),
+                            child: GestureDetector(
+                              onLongPress: () {
+                                setState(() => _textOverlays.removeAt(i));
+                                unawaited(_persistProject());
+                              },
+                              onPanUpdate: (d) {
+                                final nx =
+                                    (_textOverlays[i].normalizedX +
+                                            d.delta.dx / math.max(1.0, canvasW))
+                                        .clamp(0.08, 0.92);
+                                final ny =
+                                    (_textOverlays[i].normalizedY +
+                                            d.delta.dy / math.max(1.0, canvasH))
+                                        .clamp(0.08, 0.92);
+                                setState(() {
+                                  _textOverlays[i] = _textOverlays[i].copyWith(
+                                    normalizedX: nx,
+                                    normalizedY: ny,
+                                  );
+                                });
+                              },
+                              onPanEnd: (_) => unawaited(_persistProject()),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Color(
+                                    _textOverlays[i].backgroundColorValue,
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  _textOverlays[i].text,
+                                  style: TextStyle(
+                                    color: Color(_textOverlays[i].colorValue),
+                                    fontSize: _textOverlays[i].fontSize,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    Positioned(
-                      left: left,
-                      top: top,
-                      width: pipW,
-                      height: pipH,
-                      child: GestureDetector(
-                        onPanUpdate: (details) {
-                          final nx = ((left + details.delta.dx) / canvasW)
-                              .clamp(0.0, 1.0 - _overlay.scale);
-                          final ny = ((top + details.delta.dy) / canvasH).clamp(
-                            0.0,
-                            (canvasH - pipH) / canvasH,
-                          );
-                          setState(() {
-                            _overlay = _overlay.copyWith(
-                              normalizedX: nx,
-                              normalizedY: ny,
-                            );
-                          });
-                        },
-                        onPanEnd: (_) => unawaited(_persistProject()),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            shape: isCircle
-                                ? BoxShape.circle
-                                : BoxShape.rectangle,
-                            borderRadius: isCircle
-                                ? null
-                                : BorderRadius.circular(14),
-                            border: Border.all(color: Colors.amber, width: 2),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: defaultTargetPlatform == TargetPlatform.android
-                              ? AndroidView(
-                                  viewType: 'com.creatorcamera/video_player',
-                                  creationParams: <String, Object?>{
-                                    'path': widget.reactionVideoPath,
-                                    'muted': _muteAudio,
-                                    'looping': true,
-                                    'autoPlay': true,
-                                  },
-                                  creationParamsCodec:
-                                      const StandardMessageCodec(),
-                                  onPlatformViewCreated: _onReactionCreated,
-                                )
-                              : const ColoredBox(color: Colors.white12),
-                        ),
-                      ),
-                    ),
                   ],
                 );
               },
@@ -463,6 +627,31 @@ class _FreezeFrameEditorScreenState extends State<FreezeFrameEditorScreen> {
                           selected: !_muteAudio,
                           onSelected: (_) => _toggleAudio(),
                         ),
+                        const SizedBox(width: 6),
+                        ActionChip(
+                          avatar: const Icon(Icons.title, size: 15),
+                          label: const Text('Add Text'),
+                          onPressed: _addTextOverlay,
+                        ),
+                        const SizedBox(width: 6),
+                        for (final preset in const [
+                          ('none', 'Natural'),
+                          ('warm', 'Warm'),
+                          ('cool', 'Cool'),
+                          ('vivid', 'Vivid'),
+                          ('mono', 'B&W'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(preset.$2),
+                              selected: _filterPreset == preset.$1,
+                              onSelected: (_) {
+                                setState(() => _filterPreset = preset.$1);
+                                unawaited(_persistProject());
+                              },
+                            ),
+                          ),
                         if (widget.onRetakeReaction != null) ...[
                           const SizedBox(width: 6),
                           ActionChip(

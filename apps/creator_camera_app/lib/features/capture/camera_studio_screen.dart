@@ -392,14 +392,13 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
         ),
       );
       await _client.startPreview();
-      await _loadControlCaps();
-      await _syncVolumeShutter();
-      await _refreshMediaCount();
-
       if (!mounted) return;
       setState(() {
         _initializing = false;
       });
+      unawaited(_loadControlCaps());
+      unawaited(_syncVolumeShutter());
+      unawaited(_refreshMediaCount());
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -852,6 +851,10 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
                                         ?.concurrent
                                         .supportsTrueDualCamera ??
                                     false,
+                                showPro: _showProDrawer,
+                                onTogglePro: () => setState(
+                                  () => _showProDrawer = !_showProDrawer,
+                                ),
                                 onSelectLens: (lens) =>
                                     unawaited(_selectLens(lens)),
                                 onDualTap: () =>

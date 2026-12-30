@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:camera_engine/camera_engine.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
@@ -86,18 +88,22 @@ class ProTrimPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pMax = primaryDurationMs.clamp(1000, 3600000).toDouble();
-    final pStart = primaryStartMs.toDouble().clamp(0.0, pMax - 500);
-    final pEnd = (primaryEndMs > primaryStartMs ? primaryEndMs : primaryDurationMs)
-        .toDouble()
-        .clamp(pStart + 500, pMax);
+    final pMax = math.max(1000.0, primaryDurationMs.toDouble()).clamp(
+      1000.0,
+      3600000.0,
+    );
+    const minGap = 250.0;
+    final pStart = primaryStartMs.toDouble().clamp(0.0, pMax - minGap);
+    final pRawEnd = primaryEndMs > 0 ? primaryEndMs.toDouble() : pMax;
+    final pEnd = pRawEnd.clamp(pStart + minGap, pMax);
 
-    final sMax = secondaryDurationMs.clamp(1000, 3600000).toDouble();
-    final sStart = secondaryStartMs.toDouble().clamp(0.0, sMax - 500);
-    final sEnd =
-        (secondaryEndMs > secondaryStartMs ? secondaryEndMs : secondaryDurationMs)
-            .toDouble()
-            .clamp(sStart + 500, sMax);
+    final sMax = math.max(1000.0, secondaryDurationMs.toDouble()).clamp(
+      1000.0,
+      3600000.0,
+    );
+    final sStart = secondaryStartMs.toDouble().clamp(0.0, sMax - minGap);
+    final sRawEnd = secondaryEndMs > 0 ? secondaryEndMs.toDouble() : sMax;
+    final sEnd = sRawEnd.clamp(sStart + minGap, sMax);
 
     return Column(
       mainAxisSize: MainAxisSize.min,

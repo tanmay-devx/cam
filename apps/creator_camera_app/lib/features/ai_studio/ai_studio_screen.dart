@@ -3,110 +3,160 @@ import 'dart:convert';
 
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
-import '../../app/app_providers.dart';
 import '../teleprompter/teleprompter_scripts_screen.dart';
+import '../teleprompter/teleprompter_timing.dart';
 import 'caption_editor_screen.dart';
-import 'creator_api_client.dart';
 
-/// Milestone G AI Studio:
-/// - Real backend health check (shows exact DB / Redis / AI key status; zero fake states)
-/// - AI Script & Hook Writer powered by NestJS Gemini/OpenAI endpoint -> sends straight to Teleprompter
-/// - Captions & SRT Studio (Whisper cloud transcription + 100% offline SRT editing/burn-in)
-class AiStudioScreen extends ConsumerStatefulWidget {
+/// 100% On-Device Creator Tools Studio (Tab 3):
+/// - Zero login, zero server, zero internet dependency
+/// - Offline Script Template Builder (tailored to target WPM & seconds)
+/// - On-device Android mic speech dictation -> Teleprompter
+/// - Offline Captions & SRT Subtitle Studio + Media3 burn-in
+class AiStudioScreen extends StatefulWidget {
   const AiStudioScreen({super.key});
 
   @override
-  ConsumerState<AiStudioScreen> createState() => _AiStudioScreenState();
+  State<AiStudioScreen> createState() => _AiStudioScreenState();
 }
 
-class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
-  final TextEditingController _topicController = TextEditingController();
+class _AiStudioScreenState extends State<AiStudioScreen> {
+  final TextEditingController _topicCtrl = TextEditingController();
+  final TextEditingController _scriptCtrl = TextEditingController();
   final CameraEngineClient _cameraClient = CameraEngineClient();
 
-  String _tone = 'Educational';
+  String _tone = 'Tutorial';
   String _language = 'hinglish';
   int _durationSec = 60;
-
-  BackendHealthReport? _health;
-  bool _checkingHealth = false;
-  bool _generating = false;
-  AiGeneratedScriptResult? _scriptResult;
-  String? _scriptError;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_refreshHealth());
-  }
+  List<String> _hooks = const [];
+  bool _isDictating = false;
+  String? _status;
 
   @override
   void dispose() {
-    _topicController.dispose();
+    _topicCtrl.dispose();
+    _scriptCtrl.dispose();
     super.dispose();
   }
 
-  CreatorApiClient _api() {
-    final cfg = ref.read(backendSettingsProvider);
-    return CreatorApiClient(
-      baseUrl: cfg.baseUrl,
-      bearerToken: cfg.bearerToken,
-      devUserId: cfg.devUserId,
-    );
-  }
+  void _buildOfflineOutline() {
+    final topic = _topicCtrl.text.trim().isEmpty
+        ? 'my creator setup'
+        : _topicCtrl.text.trim();
+    final isHinglish = _language == 'hinglish';
 
-  Future<void> _refreshHealth() async {
-    setState(() => _checkingHealth = true);
-    final report = await _api().checkHealth();
-    if (!mounted) return;
+    final hooks = switch (_tone) {
+      'Fast Hook' => isHinglish
+          ? [
+              'Agar aap $topic try kar rahe ho, toh yeh galti bilkul mat karna!',
+              '30 seconds mein $topic ka real breakdown dekho.',
+              'Sab log $topic ke baare mein yeh baat miss kar dete hain:',
+            ]
+          : [
+              'Stop scrolling if you are working on $topic — watch this mistake first.',
+              'The 30-second breakdown of $topic nobody talks about.',
+              'Here is why $topic changes everything:',
+            ],
+      'Product Review' => isHinglish
+          ? [
+              '$topic worth it hai ya sirf hype? Honest test result dekho.',
+              'Maine $topic real daily use mein test kiya — yeh raha verdict.',
+              '$topic lene se pehle yeh 3 points zaroor check karo:',
+            ]
+          : [
+              'Is $topic actually worth your money? Real-world test results.',
+              'Three things I noticed after testing $topic:',
+              'Honest pros and cons of $topic in $_durationSec seconds:',
+            ],
+      'Storytelling' => isHinglish
+          ? [
+              'Jab maine pehli baar $topic start kiya, mujhe lagta tha yeh impossible hai.',
+              'Yeh choti si kahani batati hai $topic mein sabse bada twist kya tha.',
+              'Aaj dikhata hoon $topic ke peeche ki real behind-the-scenes story.',
+            ]
+          : [
+              'When I first started with $topic, everything went wrong.',
+              'Here is the real story behind $topic:',
+              'Let me show you what actually happened during $topic.',
+            ],
+      _ => isHinglish
+          ? [
+              'Aaj seekhte hain $topic bilkul step-by-step aur aasaan bhasha mein.',
+              '$topic master karne ke 3 practical steps:',
+              'Beginner ho ya pro — $topic ka yeh tareeka time bachayega:',
+            ]
+          : [
+              'Here is a fast step-by-step guide to $topic.',
+              '3 practical steps to nail $topic today:',
+              'Learn $topic in $_durationSec seconds without guesswork:',
+            ],
+    };
+
+    final body = isHinglish
+        ? '${hooks.first}\n\n'
+            'Point 1: $topic shuru karne se pehle apna main angle clear rakho.\n\n'
+            'Point 2: Lighting, framing aur audio clear rakho taaki viewer end tak ruke.\n\n'
+            'Point 3: Short aur crisp points mein apna final result dikhao — '
+            'agar helpful laga toh save aur share zaroor karna!'
+        : '${hooks.first}\n\n'
+            'Step 1: Start with a clear visual of $topic in the first 3 seconds.\n\n'
+            'Step 2: Walk through the key detail and show a close-up reaction.\n\n'
+            'Step 3: Wrap up with one clear takeaway so viewers know what to do next.';
+
     setState(() {
-      _health = report;
-      _checkingHealth = false;
+      _hooks = hooks;
+      _scriptCtrl.text = body;
+      _status = 'Generated offline template outline (~$_durationSec s @ 95 WPM).';
     });
   }
 
-  Future<void> _generateScript() async {
-    final topic = _topicController.text.trim();
-    if (topic.isEmpty) {
-      setState(() => _scriptError = 'Enter a video topic first.');
-      return;
-    }
+  Future<void> _dictateScript() async {
+    if (_isDictating) return;
     setState(() {
-      _generating = true;
-      _scriptError = null;
+      _isDictating = true;
+      _status = 'Listening with on-device speech recognizer... Speak now.';
     });
-
     try {
-      final result = await _api().generateScript(
-        topic: topic,
-        tone: _tone,
-        language: _language,
-        durationSeconds: _durationSec,
+      final spoken = await _cameraClient.dictateSpeechOnce(
+        localeTag: _language == 'hi' ? 'hi-IN' : 'en-IN',
       );
       if (!mounted) return;
+      if (spoken.trim().isNotEmpty) {
+        final current = _scriptCtrl.text.trim();
+        _scriptCtrl.text =
+            current.isEmpty ? spoken.trim() : '$current\n${spoken.trim()}';
+      }
       setState(() {
-        _generating = false;
-        _scriptResult = result;
+        _isDictating = false;
+        _status = spoken.trim().isEmpty
+            ? 'No speech captured.'
+            : 'Appended dictated speech offline.';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _generating = false;
-        _scriptError = '$e';
+        _isDictating = false;
+        _status = '$e';
       });
     }
   }
 
-  Future<void> _sendToTeleprompter(AiGeneratedScriptResult result) async {
+  Future<void> _saveToTeleprompter() async {
+    final text = _scriptCtrl.text.trim();
+    if (text.isEmpty) {
+      setState(() => _status = 'Write, dictate, or generate an outline first.');
+      return;
+    }
     final now = DateTime.now().toUtc();
-    final topic = _topicController.text.trim();
+    final title = _topicCtrl.text.trim().isEmpty
+        ? 'Studio Script'
+        : _topicCtrl.text.trim();
     final script = TeleprompterScript(
-      id: 'ai_${now.millisecondsSinceEpoch}',
-      title: topic.isEmpty ? 'AI Script' : topic,
-      body: result.script,
+      id: 'scr_${now.millisecondsSinceEpoch}',
+      title: title,
+      body: text,
       createdAt: now,
       updatedAt: now,
       scrollSpeed: 95.0,
@@ -115,137 +165,43 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
     );
     await _cameraClient.saveScriptJson(script.id, jsonEncode(script.toJson()));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Saved "${script.title}" to Teleprompter Scripts.'),
-        action: SnackBarAction(
-          label: 'View Scripts',
-          onPressed: () {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const TeleprompterScriptsScreen(),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openServerDialog() async {
-    final cfg = ref.read(backendSettingsProvider);
-    final urlCtrl = TextEditingController(text: cfg.baseUrl);
-    final tokenCtrl = TextEditingController(text: cfg.bearerToken);
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Backend Server'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: urlCtrl,
-              decoration: const InputDecoration(
-                labelText: 'NestJS API Base URL',
-                hintText: 'http://127.0.0.1:3000/api/v1',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: tokenCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Firebase Bearer Token (optional)',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Saved "${script.title}" to Teleprompter Scripts.'),
+          action: SnackBarAction(
+            label: 'Open',
+            onPressed: () {
+              unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const TeleprompterScriptsScreen(),
+                  ),
+                ),
+              );
+            },
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true && mounted) {
-      ref.read(backendSettingsProvider.notifier).state = cfg.copyWith(
-        baseUrl: urlCtrl.text.trim(),
-        bearerToken: tokenCtrl.text.trim(),
+        ),
       );
-      unawaited(_refreshHealth());
-    }
-    urlCtrl.dispose();
-    tokenCtrl.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final health = _health;
-    final isOnline = health?.reachable == true;
-    final serverUrl = ref.watch(backendSettingsProvider).baseUrl;
+    final words = tokenizeScriptWords(_scriptCtrl.text);
+    final estMs = estimateRemainingMs(words, fromIndex: 0, wpm: 95.0);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('AI Studio'),
-        actions: [
-          IconButton(
-            tooltip: 'Configure Backend Server',
-            icon: const Icon(Icons.settings_ethernet),
-            onPressed: _openServerDialog,
-          ),
-          IconButton(
-            tooltip: 'Check Backend Health',
-            icon: const Icon(Icons.refresh),
-            onPressed: _checkingHealth ? null : _refreshHealth,
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Creator Studio')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Icon(
-                    isOnline ? Icons.cloud_done : Icons.cloud_off,
-                    color: isOnline
-                        ? Colors.greenAccent
-                        : const Color(0xFFFFB300),
-                    size: 28,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isOnline
-                              ? 'Backend Online'
-                              : 'Backend Unreachable (Offline Ready)',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          isOnline
-                              ? 'DB: ${health!.database ? "up" : "down"} • '
-                                  'Redis: ${health.redis ? "up" : "down"} • '
-                                  'Scripts: ${health.aiScriptConfigured ? "ready" : "needs API key"} • '
-                                  'Whisper: ${health.aiCaptionsConfigured ? "ready" : "needs key"}'
-                              : 'Server: $serverUrl\nOffline SRT captions & Teleprompter Scripts remain available.',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.offline_bolt, color: Color(0xFFFFB300)),
+              title: Text('100% On-Device Studio'),
+              subtitle: Text(
+                'Zero login, zero internet, zero cloud servers. Scripts & SRT captions run locally on your phone.',
               ),
             ),
           ),
@@ -255,9 +211,11 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
               Expanded(
                 child: FilledButton.tonalIcon(
                   onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CaptionEditorScreen(),
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const CaptionEditorScreen(),
+                        ),
                       ),
                     );
                   },
@@ -269,9 +227,11 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const TeleprompterScriptsScreen(),
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const TeleprompterScriptsScreen(),
+                        ),
                       ),
                     );
                   },
@@ -283,17 +243,15 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
           ),
           const SizedBox(height: 18),
           Text(
-            'AI Script & Hook Writer',
+            'Offline Script & Hook Builder',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
           TextField(
-            controller: _topicController,
-            maxLines: 2,
-            minLines: 1,
+            controller: _topicCtrl,
             decoration: const InputDecoration(
-              labelText: 'Video Topic / Idea',
-              hintText: 'e.g. Dual camera BTS setup under budget',
+              labelText: 'Video Topic',
+              hintText: 'e.g. Dual camera BTS vlog tips',
             ),
           ),
           const SizedBox(height: 10),
@@ -302,10 +260,10 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
             runSpacing: 6,
             children: [
               for (final tone in const [
-                'Educational',
-                'Storytelling',
-                'Tech Review',
+                'Tutorial',
                 'Fast Hook',
+                'Product Review',
+                'Storytelling',
               ])
                 ChoiceChip(
                   label: Text(tone),
@@ -314,7 +272,7 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -338,99 +296,90 @@ class _AiStudioScreenState extends ConsumerState<AiStudioScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _generating ? null : _generateScript,
-            icon: _generating
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.auto_awesome),
-            label: const Text('Generate Script & Hooks'),
-          ),
-          if (_scriptError != null) ...[
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xFF2B1717),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  _scriptError!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-                ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _buildOfflineOutline,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Build Template Outline'),
               ),
+              OutlinedButton.icon(
+                onPressed: _isDictating ? null : _dictateScript,
+                icon: Icon(_isDictating ? Icons.mic : Icons.mic_none),
+                label: Text(_isDictating ? 'Listening...' : 'Dictate (Mic)'),
+              ),
+            ],
+          ),
+          if (_status != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _status!,
+              style: const TextStyle(color: Colors.amber, fontSize: 12),
             ),
           ],
-          if (_scriptResult != null) ...[
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Generated (${_scriptResult!.provider})',
-                          style: const TextStyle(
-                            color: Color(0xFFFFB300),
-                            fontWeight: FontWeight.bold,
+          if (_hooks.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text(
+              'Tap a hook to copy:',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+            const SizedBox(height: 4),
+            for (final hook in _hooks)
+              Card(
+                margin: const EdgeInsets.only(bottom: 6),
+                child: ListTile(
+                  dense: true,
+                  title: Text(hook),
+                  trailing: const Icon(Icons.copy, size: 16),
+                  onTap: () {
+                    unawaited(Clipboard.setData(ClipboardData(text: hook)));
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(content: Text('Hook copied.')),
+                      );
+                  },
+                ),
+              ),
+          ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _scriptCtrl,
+            maxLines: 7,
+            minLines: 4,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Script Draft',
+              helperText:
+                  '${words.length} words • ~${formatPromptDuration(estMs)} @ 95 WPM',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _saveToTeleprompter,
+                  icon: const Icon(Icons.subtitles),
+                  label: const Text('Save to Teleprompter'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'Copy script',
+                onPressed: _scriptCtrl.text.trim().isEmpty
+                    ? null
+                    : () => unawaited(
+                          Clipboard.setData(
+                            ClipboardData(text: _scriptCtrl.text.trim()),
                           ),
                         ),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: 'Copy script',
-                          icon: const Icon(Icons.copy, size: 18),
-                          onPressed: () {
-                            Clipboard.setData(
-                              ClipboardData(text: _scriptResult!.script),
-                            );
-                          },
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () =>
-                              unawaited(_sendToTeleprompter(_scriptResult!)),
-                          icon: const Icon(Icons.subtitles, size: 16),
-                          label: const Text('Teleprompter'),
-                        ),
-                      ],
-                    ),
-                    if (_scriptResult!.hooks.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Hooks:',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      for (final hook in _scriptResult!.hooks)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text('• $hook'),
-                        ),
-                    ],
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Script:',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(_scriptResult!.script),
-                    if (_scriptResult!.hashtags.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        _scriptResult!.hashtags.join(' '),
-                        style: const TextStyle(
-                          color: Colors.lightBlueAccent,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                icon: const Icon(Icons.copy),
               ),
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );

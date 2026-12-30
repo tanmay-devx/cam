@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/services.dart';
@@ -408,131 +409,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   }
 
   Future<void> _openTextDialog({TextOverlayItem? editing}) async {
-    final controller = TextEditingController(text: editing?.text ?? '');
-    var fontSize = editing?.fontSize ?? 24.0;
-    var colorVal = editing?.colorValue ?? 0xFFFFFFFF;
-    var bgColorVal = editing?.backgroundColorValue ?? 0x99000000;
-
     final result = await showDialog<TextOverlayItem>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(editing == null ? 'Add Text Overlay' : 'Edit Text'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: controller,
-                  autofocus: true,
-                  maxLength: 80,
-                  decoration: const InputDecoration(
-                    labelText: 'Overlay Text',
-                    hintText: 'e.g. Behind the scenes',
-                  ),
-                ),
-                Row(
-                  children: [
-                    const Text('Size', style: TextStyle(fontSize: 13)),
-                    Expanded(
-                      child: Slider(
-                        value: fontSize.clamp(16.0, 42.0),
-                        min: 16,
-                        max: 42,
-                        onChanged: (v) => setDialogState(() => fontSize = v),
-                      ),
-                    ),
-                    Text('${fontSize.round()}'),
-                  ],
-                ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final c in const [
-                      0xFFFFFFFF,
-                      0xFFFFD54F,
-                      0xFF4DD0E1,
-                      0xFFFF5252,
-                      0xFF111111,
-                    ])
-                      GestureDetector(
-                        onTap: () => setDialogState(() => colorVal = c),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: Color(c),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: colorVal == c
-                                  ? Colors.amber
-                                  : Colors.white24,
-                              width: colorVal == c ? 2.5 : 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Pill Bg'),
-                      selected: bgColorVal != 0x00000000,
-                      onSelected: (_) =>
-                          setDialogState(() => bgColorVal = 0x99000000),
-                    ),
-                    ChoiceChip(
-                      label: const Text('No Bg'),
-                      selected: bgColorVal == 0x00000000,
-                      onSelected: (_) =>
-                          setDialogState(() => bgColorVal = 0x00000000),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            if (editing != null)
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(
-                  editing.copyWith(text: ''),
-                ),
-                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                child: const Text('Delete'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final txt = controller.text.trim();
-                if (txt.isEmpty) return;
-                Navigator.of(ctx).pop(
-                  TextOverlayItem(
-                    id: editing?.id ??
-                        'txt_${DateTime.now().millisecondsSinceEpoch}',
-                    text: txt,
-                    normalizedX: editing?.normalizedX ?? 0.5,
-                    normalizedY: editing?.normalizedY ?? 0.22,
-                    fontSize: fontSize,
-                    colorValue: colorVal,
-                    backgroundColorValue: bgColorVal,
-                  ),
-                );
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _TextOverlayEditorDialog(editing: editing),
     );
-    controller.dispose();
 
     if (result == null || !mounted) return;
     setState(() {
@@ -641,6 +521,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
 
     return Scaffold(
       backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
@@ -697,20 +578,57 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    ColorFiltered(
-                      colorFilter: ColorFilter.matrix(
-                        buildVideoColorMatrix(_adjustments),
-                      ),
-                      child: _isSplitScreen
-                          ? Column(
-                              children: [
-                                Expanded(
-                                  child: AndroidView(
-                                    key: ValueKey('top_$_primaryPath'),
+                    Builder(
+                      builder: (_) {
+                        final videoContent = _isSplitScreen
+                            ? Column(
+                                children: [
+                                  Expanded(
+                                    child: AndroidView(
+                                      key: ValueKey('top_$_primaryPath'),
+                                      viewType: 'com.creatorcamera/video_player',
+                                      creationParams: {
+                                        'path': _primaryPath,
+                                        'muted':
+                                            _audioSettings.primaryVolume <= 0.01,
+                                        'looping': true,
+                                        'autoPlay': true,
+                                      },
+                                      creationParamsCodec:
+                                          const StandardMessageCodec(),
+                                      onPlatformViewCreated: _onPrimaryCreated,
+                                    ),
+                                  ),
+                                  Container(height: 2, color: Colors.black),
+                                  Expanded(
+                                    child: AndroidView(
+                                      key: ValueKey('bot_$_secondaryPath'),
+                                      viewType: 'com.creatorcamera/video_player',
+                                      creationParams: {
+                                        'path': _secondaryPath,
+                                        'muted':
+                                            _audioSettings.secondaryVolume <=
+                                            0.01,
+                                        'looping': true,
+                                        'autoPlay': true,
+                                      },
+                                      creationParamsCodec:
+                                          const StandardMessageCodec(),
+                                      onPlatformViewCreated: _onSecondaryCreated,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  AndroidView(
+                                    key: ValueKey('bg_$_primaryPath'),
                                     viewType: 'com.creatorcamera/video_player',
                                     creationParams: {
                                       'path': _primaryPath,
-                                      'muted': _audioSettings.primaryVolume <= 0.01,
+                                      'muted':
+                                          _audioSettings.primaryVolume <= 0.01,
                                       'looping': true,
                                       'autoPlay': true,
                                     },
@@ -718,100 +636,84 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                                         const StandardMessageCodec(),
                                     onPlatformViewCreated: _onPrimaryCreated,
                                   ),
-                                ),
-                                Container(height: 2, color: Colors.black),
-                                Expanded(
-                                  child: AndroidView(
-                                    key: ValueKey('bot_$_secondaryPath'),
-                                    viewType: 'com.creatorcamera/video_player',
-                                    creationParams: {
-                                      'path': _secondaryPath,
-                                      'muted':
-                                          _audioSettings.secondaryVolume <= 0.01,
-                                      'looping': true,
-                                      'autoPlay': true,
-                                    },
-                                    creationParamsCodec:
-                                        const StandardMessageCodec(),
-                                    onPlatformViewCreated: _onSecondaryCreated,
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                AndroidView(
-                                  key: ValueKey('bg_$_primaryPath'),
-                                  viewType: 'com.creatorcamera/video_player',
-                                  creationParams: {
-                                    'path': _primaryPath,
-                                    'muted':
-                                        _audioSettings.primaryVolume <= 0.01,
-                                    'looping': true,
-                                    'autoPlay': true,
-                                  },
-                                  creationParamsCodec:
-                                      const StandardMessageCodec(),
-                                  onPlatformViewCreated: _onPrimaryCreated,
-                                ),
-                                Positioned(
-                                  left: left,
-                                  top: top,
-                                  width: pipW,
-                                  height: pipH,
-                                  child: GestureDetector(
-                                    onPanUpdate: (details) {
-                                      final nextX =
-                                          ((left + details.delta.dx) / canvasW)
-                                              .clamp(0.0, 1.0 - _overlay.scale);
-                                      final nextY =
-                                          ((top + details.delta.dy) / canvasH)
-                                              .clamp(0.0, 0.85);
-                                      setState(() {
-                                        _overlay = _overlay.copyWith(
-                                          normalizedX: nextX,
-                                          normalizedY: nextY,
-                                        );
-                                      });
-                                    },
-                                    onPanEnd: (_) => _commitHistorySnapshot(),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        shape: isCircle
-                                            ? BoxShape.circle
-                                            : BoxShape.rectangle,
-                                        borderRadius: isCircle
-                                            ? null
-                                            : BorderRadius.circular(14),
-                                        border: Border.all(
-                                          color: Colors.amber,
-                                          width: 2,
+                                  Positioned(
+                                    left: left,
+                                    top: top,
+                                    width: pipW,
+                                    height: pipH,
+                                    child: GestureDetector(
+                                      onPanUpdate: (details) {
+                                        final nextX =
+                                            ((left + details.delta.dx) /
+                                                    math.max(1.0, canvasW))
+                                                .clamp(
+                                                  0.0,
+                                                  (1.0 - _overlay.scale)
+                                                      .clamp(0.0, 1.0),
+                                                );
+                                        final nextY =
+                                            ((top + details.delta.dy) /
+                                                    math.max(1.0, canvasH))
+                                                .clamp(0.0, 0.85);
+                                        setState(() {
+                                          _overlay = _overlay.copyWith(
+                                            normalizedX: nextX,
+                                            normalizedY: nextY,
+                                          );
+                                        });
+                                      },
+                                      onPanEnd: (_) => _commitHistorySnapshot(),
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          shape: isCircle
+                                              ? BoxShape.circle
+                                              : BoxShape.rectangle,
+                                          borderRadius: isCircle
+                                              ? null
+                                              : BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: Colors.amber,
+                                            width: 2,
+                                          ),
                                         ),
-                                      ),
-                                      clipBehavior: Clip.antiAlias,
-                                      child: AndroidView(
-                                        key: ValueKey('fg_$_secondaryPath'),
-                                        viewType:
-                                            'com.creatorcamera/video_player',
-                                        creationParams: {
-                                          'path': _secondaryPath,
-                                          'muted':
-                                              _audioSettings.secondaryVolume <=
-                                              0.01,
-                                          'looping': true,
-                                          'autoPlay': true,
-                                        },
-                                        creationParamsCodec:
-                                            const StandardMessageCodec(),
-                                        onPlatformViewCreated:
-                                            _onSecondaryCreated,
+                                        clipBehavior: Clip.antiAlias,
+                                        child: AndroidView(
+                                          key: ValueKey('fg_$_secondaryPath'),
+                                          viewType:
+                                              'com.creatorcamera/video_player',
+                                          creationParams: {
+                                            'path': _secondaryPath,
+                                            'muted':
+                                                _audioSettings
+                                                    .secondaryVolume <=
+                                                0.01,
+                                            'looping': true,
+                                            'autoPlay': true,
+                                          },
+                                          creationParamsCodec:
+                                              const StandardMessageCodec(),
+                                          onPlatformViewCreated:
+                                              _onSecondaryCreated,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                ],
+                              );
+
+                        final isNeutralColor =
+                            _adjustments.filterPreset == 'none' &&
+                            _adjustments.brightness.abs() < 0.01 &&
+                            _adjustments.contrast.abs() < 0.01 &&
+                            (_adjustments.saturation - 1.0).abs() < 0.01;
+                        if (isNeutralColor) return videoContent;
+                        return ColorFiltered(
+                          colorFilter: ColorFilter.matrix(
+                            buildVideoColorMatrix(_adjustments),
+                          ),
+                          child: videoContent,
+                        );
+                      },
                     ),
                     // Interactive Draggable Text Overlays (respects timed caption windows)
                     for (var i = 0; i < _textOverlays.length; i++)
@@ -849,19 +751,24 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   }
 
   Widget _buildBottomDock() {
-    final trimStart = _primaryTrimStartMs.clamp(0, _primaryDurationMs);
+    final safeTotalDur = math.max(1000, _primaryDurationMs);
+    final trimStart = _primaryTrimStartMs.clamp(0, safeTotalDur - 1);
     final trimEnd = _primaryTrimEndMs > trimStart
-        ? _primaryTrimEndMs.clamp(trimStart + 1, _primaryDurationMs)
-        : _primaryDurationMs;
+        ? _primaryTrimEndMs.clamp(trimStart + 1, safeTotalDur)
+        : safeTotalDur;
+    final maxDockH = MediaQuery.of(context).size.height * 0.42;
 
     return Container(
       color: const Color(0xFF141414),
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxDockH),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
             Row(
               children: [
                 IconButton.filled(
@@ -1029,7 +936,9 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                   ),
                 ),
               ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1201,8 +1110,10 @@ class _DraggableTextPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final x = (item.normalizedX * canvasWidth).clamp(16.0, canvasWidth - 16.0);
-    final y = (item.normalizedY * canvasHeight).clamp(16.0, canvasHeight - 16.0);
+    final safeMaxX = math.max(16.0, canvasWidth - 16.0);
+    final safeMaxY = math.max(16.0, canvasHeight - 16.0);
+    final x = (item.normalizedX * canvasWidth).clamp(16.0, safeMaxX);
+    final y = (item.normalizedY * canvasHeight).clamp(16.0, safeMaxY);
 
     return Positioned(
       left: x,
@@ -1212,8 +1123,14 @@ class _DraggableTextPreview extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           onPanUpdate: (d) {
-            final nx = ((x + d.delta.dx) / canvasWidth).clamp(0.08, 0.92);
-            final ny = ((y + d.delta.dy) / canvasHeight).clamp(0.08, 0.92);
+            final nx = ((x + d.delta.dx) / math.max(1.0, canvasWidth)).clamp(
+              0.08,
+              0.92,
+            );
+            final ny = ((y + d.delta.dy) / math.max(1.0, canvasHeight)).clamp(
+              0.08,
+              0.92,
+            );
             onMove(nx, ny);
           },
           onPanEnd: (_) => onMoveEnd(),
@@ -1235,6 +1152,154 @@ class _DraggableTextPreview extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TextOverlayEditorDialog extends StatefulWidget {
+  const _TextOverlayEditorDialog({this.editing});
+
+  final TextOverlayItem? editing;
+
+  @override
+  State<_TextOverlayEditorDialog> createState() =>
+      _TextOverlayEditorDialogState();
+}
+
+class _TextOverlayEditorDialogState extends State<_TextOverlayEditorDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.editing?.text ?? '',
+  );
+  late double _fontSize = widget.editing?.fontSize ?? 24.0;
+  late int _colorVal = widget.editing?.colorValue ?? 0xFFFFFFFF;
+  late int _bgColorVal = widget.editing?.backgroundColorValue ?? 0x99000000;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.editing;
+    return AlertDialog(
+      title: Text(editing == null ? 'Add Text Overlay' : 'Edit Text'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              maxLength: 80,
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Overlay Text',
+                hintText: 'e.g. Behind the scenes',
+                errorText: _errorText,
+              ),
+            ),
+            Row(
+              children: [
+                const Text('Size', style: TextStyle(fontSize: 13)),
+                Expanded(
+                  child: Slider(
+                    value: _fontSize.clamp(16.0, 42.0),
+                    min: 16,
+                    max: 42,
+                    onChanged: (v) => setState(() => _fontSize = v),
+                  ),
+                ),
+                Text('${_fontSize.round()}'),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final c in const [
+                  0xFFFFFFFF,
+                  0xFFFFD54F,
+                  0xFF4DD0E1,
+                  0xFFFF5252,
+                  0xFF111111,
+                ])
+                  GestureDetector(
+                    onTap: () => setState(() => _colorVal = c),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Color(c),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _colorVal == c ? Colors.amber : Colors.white24,
+                          width: _colorVal == c ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Pill Bg'),
+                  selected: _bgColorVal != 0x00000000,
+                  onSelected: (_) => setState(() => _bgColorVal = 0x99000000),
+                ),
+                ChoiceChip(
+                  label: const Text('No Bg'),
+                  selected: _bgColorVal == 0x00000000,
+                  onSelected: (_) => setState(() => _bgColorVal = 0x00000000),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (editing != null)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(
+              editing.copyWith(text: ''),
+            ),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+            child: const Text('Delete'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final txt = _controller.text.trim();
+            if (txt.isEmpty) {
+              setState(() => _errorText = 'Enter overlay text first');
+              return;
+            }
+            Navigator.of(context).pop(
+              TextOverlayItem(
+                id: editing?.id ??
+                    'txt_${DateTime.now().millisecondsSinceEpoch}',
+                text: txt,
+                normalizedX: editing?.normalizedX ?? 0.5,
+                normalizedY: editing?.normalizedY ?? 0.22,
+                fontSize: _fontSize,
+                colorValue: _colorVal,
+                backgroundColorValue: _bgColorVal,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

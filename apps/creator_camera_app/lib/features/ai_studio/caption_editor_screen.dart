@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:camera_engine/camera_engine.dart';
 import 'package:flutter/services.dart';
@@ -11,12 +10,12 @@ import 'package:project_model/project_model.dart';
 import '../../app/app_providers.dart';
 import '../editor/dual_video_editor_screen.dart';
 import '../editor/export_screen.dart';
-import 'creator_api_client.dart';
+import '../editor/freeze_frame_editor_screen.dart';
 
-/// Captions & Subtitles Studio (Milestone G):
-/// - Cloud AI Whisper transcription when backend & OPENAI_API_KEY are configured
-/// - 100% offline SRT import/paste, inline timing & text editor, SRT export/copy
-/// - Timed Media3 MP4 caption burn-in and project caption attachment
+/// 100% On-Device Captions & SRT Studio (Zero Cloud / Zero Login):
+/// - On-device Android mic dictation appended as timed caption lines
+/// - Import/Export `.srt` subtitle files via Document Picker / Share Sheet
+/// - Edit caption text & timestamps, attach to Project, or burn into MP4
 class CaptionEditorScreen extends ConsumerStatefulWidget {
   const CaptionEditorScreen({
     super.key,
@@ -37,7 +36,7 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
   String? _selectedVideoPath;
   String _language = 'hinglish';
   List<CaptionSegment> _segments = [];
-  bool _isTranscribing = false;
+  bool _isDictating = false;
   String? _statusMessage;
   String? _errorMessage;
   List<CapturedMediaItem> _videos = const [];
@@ -56,9 +55,11 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
   String? _primaryPathFromProject() {
     final p = widget.initialProject;
     if (p == null) return null;
-    for (final t in p.tracks) {
-      if (t.role == TrackRole.primaryVideo && t.clips.isNotEmpty) {
-        return t.clips.first.sourceUri;
+    for (final role in const [TrackRole.primaryVideo, TrackRole.secondaryVideo]) {
+      for (final t in p.tracks) {
+        if (t.role == role && t.clips.isNotEmpty) {
+          return t.clips.first.sourceUri;
+        }
       }
     }
     return null;
@@ -78,101 +79,78 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
     } catch (_) {}
   }
 
-  Future<void> _generateAiCaptions() async {
-    final path = _selectedVideoPath;
-    if (path == null || path.isEmpty) {
-      setState(() => _errorMessage = 'Select a recorded MP4 video first.');
-      return;
-    }
-    final settings = ref.read(backendSettingsProvider);
-    final api = CreatorApiClient(
-      baseUrl: settings.baseUrl,
-      bearerToken: settings.bearerToken,
-      devUserId: settings.devUserId,
-    );
-
+  Future<void> _dictateCaptionLine() async {
+    if (_isDictating) return;
     setState(() {
-      _isTranscribing = true;
+      _isDictating = true;
       _errorMessage = null;
-      _statusMessage = 'Uploading audio/video to NestJS BullMQ worker...';
+      _statusMessage = 'Listening on-device... Speak one caption phrase.';
     });
-
     try {
-      var job = await api.submitCaptionJob(filePath: path, language: _language);
-      setState(() => _statusMessage = 'Job ${job.jobId} (${job.queueMode})...');
-
-      for (var i = 0; i < 45; i++) {
-        if (!mounted) return;
-        if (job.status == 'COMPLETED') {
-          setState(() {
-            _isTranscribing = false;
-            _segments = List<CaptionSegment>.from(job.segments);
-            _statusMessage =
-                'Generated ${job.segments.length} captions via ${job.queueMode}.';
-          });
-          return;
-        }
-        if (job.status == 'FAILED') {
-          setState(() {
-            _isTranscribing = false;
-            _statusMessage = null;
-            _errorMessage = job.error ?? 'Caption transcription job failed.';
-          });
-          return;
-        }
-        await Future<void>.delayed(const Duration(seconds: 2));
-        job = await api.getJobStatus(job.jobId);
-      }
-      if (mounted) {
+      final spoken = await _cameraClient.dictateSpeechOnce(
+        localeTag: _language == 'hi' ? 'hi-IN' : 'en-IN',
+      );
+      if (!mounted) return;
+      final clean = spoken.trim();
+      if (clean.isEmpty) {
         setState(() {
-          _isTranscribing = false;
-          _errorMessage = 'Transcription job timed out waiting for worker.';
+          _isDictating = false;
+          _statusMessage = 'No speech recognized.';
         });
+        return;
       }
+      final startMs = _segments.isEmpty ? 0 : _segments.last.endMs + 200;
+      final estMs = (clean.split(RegExp(r'\s+')).length * 420).clamp(1500, 7000);
+      setState(() {
+        _isDictating = false;
+        _segments.add(
+          CaptionSegment(
+            id: 'cap_${DateTime.now().millisecondsSinceEpoch}',
+            startMs: startMs,
+            endMs: startMs + estMs,
+            text: clean,
+            language: _language,
+          ),
+        );
+        _statusMessage = 'Added dictated caption offline.';
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _isTranscribing = false;
+        _isDictating = false;
         _statusMessage = null;
         _errorMessage = '$e';
       });
     }
   }
 
-  Future<void> _importSrtDialog() async {
-    final controller = TextEditingController();
-    final clip = await Clipboard.getData(Clipboard.kTextPlain);
-    if (clip?.text != null) controller.text = clip!.text!;
-
-    if (!mounted) {
-      controller.dispose();
-      return;
+  Future<void> _importSrtFromFile() async {
+    try {
+      final raw = await _cameraClient.pickTextFileContent();
+      if (!mounted || raw == null) return;
+      final decoded = CaptionSrtCodec.decode(raw, language: _language);
+      if (decoded.isEmpty) {
+        setState(() => _errorMessage = 'Selected file contained no valid SRT blocks.');
+        return;
+      }
+      setState(() {
+        _segments = decoded;
+        _errorMessage = null;
+        _statusMessage = 'Imported ${decoded.length} SRT lines from file.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'File import failed: $e');
     }
+  }
+
+  Future<void> _importSrtDialog() async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
     final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import SRT Subtitles'),
-        content: TextField(
-          controller: controller,
-          maxLines: 8,
-          minLines: 4,
-          decoration: const InputDecoration(
-            hintText: '1\n00:00:00,500 --> 00:00:02,500\nWelcome back!',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('Import'),
-          ),
-        ],
-      ),
+      builder: (_) => _ImportSrtDialog(initialText: clip?.text ?? ''),
     );
-    controller.dispose();
     if (raw == null || !mounted) return;
     final decoded = CaptionSrtCodec.decode(raw, language: _language);
     if (decoded.isEmpty) {
@@ -189,89 +167,16 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
   }
 
   Future<void> _addOrEditSegment({CaptionSegment? existing, int? index}) async {
-    final textCtrl = TextEditingController(text: existing?.text ?? '');
     final defaultStart = existing?.startMs ??
         (_segments.isEmpty ? 0 : _segments.last.endMs + 200);
-    final startCtrl = TextEditingController(
-      text: (defaultStart / 1000.0).toStringAsFixed(1),
-    );
-    final endCtrl = TextEditingController(
-      text: ((existing?.endMs ?? (defaultStart + 2500)) / 1000.0)
-          .toStringAsFixed(1),
-    );
-
     final updated = await showDialog<CaptionSegment>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add Caption Line' : 'Edit Caption'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: textCtrl,
-                maxLines: 3,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Subtitle text'),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: startCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Start (sec)'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: endCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'End (sec)'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = textCtrl.text.trim();
-              if (text.isEmpty) return;
-              final sSec = double.tryParse(startCtrl.text.trim()) ?? 0.0;
-              final eSec = double.tryParse(endCtrl.text.trim()) ?? (sSec + 2.5);
-              final sMs = (sSec * 1000).round().clamp(0, 3600000);
-              final eMs = (eSec * 1000).round().clamp(sMs + 300, 3600000);
-              Navigator.of(ctx).pop(
-                CaptionSegment(
-                  id: existing?.id ??
-                      'cap_${DateTime.now().millisecondsSinceEpoch}',
-                  startMs: sMs,
-                  endMs: eMs,
-                  text: text,
-                  language: _language,
-                ),
-              );
-            },
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => _CaptionLineDialog(
+        existing: existing,
+        defaultStartMs: defaultStart,
+        language: _language,
       ),
     );
-    textCtrl.dispose();
-    startCtrl.dispose();
-    endCtrl.dispose();
-
     if (updated == null || !mounted) return;
     setState(() {
       if (index != null) {
@@ -281,6 +186,15 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
       }
       _segments.sort((a, b) => a.startMs.compareTo(b.startMs));
     });
+  }
+
+  Future<void> _exportSrtFile() async {
+    final srt = CaptionSrtCodec.encode(_segments);
+    if (srt.trim().isEmpty) return;
+    await _cameraClient.shareTextFile(
+      'captions_${DateTime.now().millisecondsSinceEpoch}.srt',
+      srt,
+    );
   }
 
   Future<void> _copySrt() async {
@@ -312,7 +226,16 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
     await ref.read(projectsProvider.notifier).refresh();
     if (!mounted) return;
 
-    final pPath = _primaryPathFromProject();
+    final pPath = updated.tracks
+        .where((t) => t.role == TrackRole.primaryVideo)
+        .expand((t) => t.clips)
+        .firstOrNull
+        ?.sourceUri;
+    final freezePath = updated.tracks
+        .where((t) => t.role == TrackRole.freezeFrame)
+        .expand((t) => t.clips)
+        .firstOrNull
+        ?.sourceUri;
     final sPath = updated.tracks
         .where((t) => t.role == TrackRole.secondaryVideo)
         .expand((t) => t.clips)
@@ -324,6 +247,16 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
           builder: (_) => DualVideoEditorScreen(
             primaryVideoPath: pPath,
             secondaryVideoPath: sPath,
+            existingProject: updated,
+          ),
+        ),
+      );
+    } else if (freezePath != null && sPath != null) {
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => FreezeFrameEditorScreen(
+            backgroundPhotoPath: freezePath,
+            reactionVideoPath: sPath,
             existingProject: updated,
           ),
         ),
@@ -378,6 +311,11 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
       appBar: AppBar(
         title: const Text('Captions & SRT Studio'),
         actions: [
+          IconButton(
+            tooltip: 'Export .srt file',
+            icon: const Icon(Icons.share),
+            onPressed: _segments.isEmpty ? null : _exportSrtFile,
+          ),
           IconButton(
             tooltip: 'Copy SRT',
             icon: const Icon(Icons.copy),
@@ -444,20 +382,19 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
             runSpacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: _isTranscribing ? null : _generateAiCaptions,
-                icon: _isTranscribing
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.auto_awesome),
-                label: const Text('AI Transcribe (Cloud)'),
+                onPressed: _isDictating ? null : _dictateCaptionLine,
+                icon: Icon(_isDictating ? Icons.mic : Icons.mic_none),
+                label: Text(_isDictating ? 'Listening...' : 'Dictate Line (Mic)'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _importSrtFromFile,
+                icon: const Icon(Icons.file_open),
+                label: const Text('Open .srt File'),
               ),
               OutlinedButton.icon(
                 onPressed: _importSrtDialog,
-                icon: const Icon(Icons.subtitles),
-                label: const Text('Import SRT (Offline)'),
+                icon: const Icon(Icons.content_paste),
+                label: const Text('Paste SRT'),
               ),
               if (widget.initialProject != null)
                 FilledButton.tonalIcon(
@@ -500,7 +437,7 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
               child: Padding(
                 padding: EdgeInsets.all(20),
                 child: Text(
-                  'No captions yet.\nUse "AI Transcribe" when connected to the NestJS Whisper backend, or "Import SRT" / "+ Add Line" 100% offline.',
+                  'No captions yet.\nUse "Dictate Line (Mic)" on-device, "Open .srt File", "Paste SRT", or "+ Add Line" offline.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70),
                 ),
@@ -527,6 +464,172 @@ class _CaptionEditorScreenState extends ConsumerState<CaptionEditorScreen> {
               ),
         ],
       ),
+    );
+  }
+}
+
+class _ImportSrtDialog extends StatefulWidget {
+  const _ImportSrtDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_ImportSrtDialog> createState() => _ImportSrtDialogState();
+}
+
+class _ImportSrtDialogState extends State<_ImportSrtDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Import SRT Subtitles'),
+      content: SingleChildScrollView(
+        child: TextField(
+          controller: _controller,
+          maxLines: 8,
+          minLines: 4,
+          decoration: const InputDecoration(
+            hintText: '1\n00:00:00,500 --> 00:00:02,500\nWelcome back!',
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('Import'),
+        ),
+      ],
+    );
+  }
+}
+
+class _CaptionLineDialog extends StatefulWidget {
+  const _CaptionLineDialog({
+    required this.defaultStartMs,
+    required this.language,
+    this.existing,
+  });
+
+  final CaptionSegment? existing;
+  final int defaultStartMs;
+  final String language;
+
+  @override
+  State<_CaptionLineDialog> createState() => _CaptionLineDialogState();
+}
+
+class _CaptionLineDialogState extends State<_CaptionLineDialog> {
+  late final TextEditingController _textCtrl = TextEditingController(
+    text: widget.existing?.text ?? '',
+  );
+  late final TextEditingController _startCtrl = TextEditingController(
+    text: ((widget.existing?.startMs ?? widget.defaultStartMs) / 1000.0)
+        .toStringAsFixed(1),
+  );
+  late final TextEditingController _endCtrl = TextEditingController(
+    text: ((widget.existing?.endMs ?? (widget.defaultStartMs + 2500)) / 1000.0)
+        .toStringAsFixed(1),
+  );
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    _startCtrl.dispose();
+    _endCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.existing == null ? 'Add Caption Line' : 'Edit Caption'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _textCtrl,
+              maxLines: 3,
+              autofocus: true,
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Subtitle text',
+                errorText: _errorText,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _startCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: 'Start (sec)'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _endCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(labelText: 'End (sec)'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final text = _textCtrl.text.trim();
+            if (text.isEmpty) {
+              setState(() => _errorText = 'Enter caption text');
+              return;
+            }
+            final sSec = double.tryParse(_startCtrl.text.trim()) ?? 0.0;
+            final eSec = double.tryParse(_endCtrl.text.trim()) ?? (sSec + 2.5);
+            final sMs = (sSec * 1000).round().clamp(0, 3600000);
+            final eMs = (eSec * 1000).round().clamp(sMs + 300, 3600000);
+            Navigator.of(context).pop(
+              CaptionSegment(
+                id: widget.existing?.id ??
+                    'cap_${DateTime.now().millisecondsSinceEpoch}',
+                startMs: sMs,
+                endMs: eMs,
+                text: text,
+                language: widget.language,
+              ),
+            );
+          },
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

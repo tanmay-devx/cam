@@ -10,7 +10,7 @@ void main() {
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Camera'), findsOneWidget);
     expect(find.text('Projects'), findsOneWidget);
-    expect(find.text('AI Studio'), findsOneWidget);
+    expect(find.text('Studio'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
 
     expect(find.text('PHOTO'), findsOneWidget);
