@@ -97,6 +97,59 @@ void main() {
     },
   );
 
+  testWidgets(
+    'ProManualControlsDrawer renders discrete shutter stops when MANUAL_SENSOR is supported',
+    (tester) async {
+      int? selectedIso;
+      int? selectedExpNs;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ProManualControlsDrawer(
+                caps: const ManualCameraControlCapabilities(
+                  supportsManualFocus: true,
+                  minFocusDistance: 10.0,
+                  availableWhiteBalanceModes: ['auto', 'daylight', 'cloudy'],
+                  supportsManualSensor: true,
+                  minIso: 100,
+                  maxIso: 3200,
+                  minExposureTimeNs: 500_000,
+                  maxExposureTimeNs: 66_666_667,
+                  supportsVideoStabilization: true,
+                ),
+                manualFocusDiopters: null,
+                awbMode: 'auto',
+                manualIso: null,
+                manualExposureTimeNs: null,
+                stabilizationEnabled: false,
+                onFocusChanged: (_) {},
+                onAwbChanged: (_) {},
+                onManualExposureChanged: (iso, expNs) {
+                  selectedIso = iso;
+                  selectedExpNs = expNs;
+                },
+                onStabilizationChanged: (_) {},
+                onResetAll: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('ISO'), findsOneWidget);
+      expect(find.text('Shutter'), findsOneWidget);
+      expect(find.text('Focus'), findsOneWidget);
+      expect(find.text('1/60'), findsOneWidget);
+
+      await tester.tap(find.text('1/60'));
+      await tester.pump();
+      expect(selectedIso, 400);
+      expect(selectedExpNs, 16_666_667);
+    },
+  );
+
   testWidgets('ThermalWarningBanner appears only for thermal status >= 2', (
     tester,
   ) async {

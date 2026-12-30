@@ -312,8 +312,8 @@ class MediaCompositor(private val context: Context) {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val outFile = File(mediaRootDir, "EXPORT_FREEZE_$stamp.mp4")
 
-        val outW = request.outputWidth.toInt().coerceAtLeast(360)
-        val outH = request.outputHeight.toInt().coerceAtLeast(640)
+        val outW = (request.outputWidth.toInt().coerceAtLeast(360)) and 1.inv()
+        val outH = (request.outputHeight.toInt().coerceAtLeast(640)) and 1.inv()
 
         val photoMediaItem = MediaItem.Builder()
             .setUri(Uri.fromFile(photoFile))
@@ -624,7 +624,31 @@ class MediaCompositor(private val context: Context) {
         val colorEffects = buildColorEffects(request)
         val sequences = mutableListOf<EditedMediaItemSequence>()
 
-        val compositorSettings = if (request.isSplitScreen) {
+        val singleVideoMode = !request.isSplitScreen &&
+            request.scale <= 0.01 &&
+            request.primaryPath == request.secondaryPath
+
+        val compositorSettings = if (singleVideoMode) {
+            val singleEffects = mutableListOf<Effect>(
+                Presentation.createForWidthAndHeight(
+                    outW,
+                    outH,
+                    Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                ),
+            ).apply {
+                addAll(colorEffects)
+                buildTextOverlayEffect(request.textOverlays, yShiftHalf = 0)?.let { add(it) }
+            }
+            val singleItem = buildClippedMediaItem(
+                path = request.primaryPath,
+                trimStartMs = request.primaryTrimStartMs,
+                trimEndMs = request.primaryTrimEndMs,
+                volume = request.primaryVolume,
+                videoEffects = singleEffects,
+            )
+            sequences.add(EditedMediaItemSequence.Builder(singleItem).build())
+            VideoCompositorSettings.DEFAULT
+        } else if (request.isSplitScreen) {
             val halfH = ((outH / 2).coerceAtLeast(240)) and 1.inv()
             val topEffects = mutableListOf<Effect>(
                 Presentation.createForWidthAndHeight(
@@ -771,6 +795,7 @@ class MediaCompositor(private val context: Context) {
                     emptyList()
                 }
             val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(resolveUri(musicPath)))
+                .setRemoveVideo(true)
                 .setEffects(Effects(musicProcessors, emptyList()))
                 .build()
             sequences.add(
@@ -859,12 +884,19 @@ class MediaCompositor(private val context: Context) {
         videoEffects: List<Effect>,
     ): EditedMediaItem {
         val builder = MediaItem.Builder().setUri(resolveUri(path))
+        val actualDurationMs = readUriDurationMs(path)
         val startMs = trimStartMs.coerceAtLeast(0L)
-        val endMs = trimEndMs.coerceAtLeast(0L)
-        if (startMs > 0L || endMs > startMs) {
+        val clampedEndMs = if (actualDurationMs > 0L) {
+            trimEndMs.coerceIn(0L, actualDurationMs)
+        } else {
+            trimEndMs.coerceAtLeast(0L)
+        }
+        val needsTrim = startMs > 50L ||
+            (clampedEndMs > startMs + 200L && actualDurationMs > 0L && clampedEndMs < actualDurationMs - 100L)
+        if (needsTrim) {
             val clipBuilder = MediaItem.ClippingConfiguration.Builder()
-            if (startMs > 0L) clipBuilder.setStartPositionMs(startMs)
-            if (endMs > startMs) clipBuilder.setEndPositionMs(endMs)
+            if (startMs > 50L) clipBuilder.setStartPositionMs(startMs)
+            if (clampedEndMs > startMs + 200L) clipBuilder.setEndPositionMs(clampedEndMs)
             builder.setClippingConfiguration(clipBuilder.build())
         }
         val hasAudio = hasAudioTrack(path)
@@ -880,6 +912,27 @@ class MediaCompositor(private val context: Context) {
             .setRemoveAudio(removeAudio)
             .setEffects(Effects(audioProcessors, videoEffects))
             .build()
+    }
+
+    private fun readUriDurationMs(path: String): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (path.startsWith("content://")) {
+                retriever.setDataSource(context, Uri.parse(path))
+            } else {
+                retriever.setDataSource(path)
+            }
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+                // Safe teardown.
+            }
+        }
     }
 
     private fun buildColorEffects(request: WireProVideoExportRequest): List<Effect> {
@@ -948,7 +1001,10 @@ class MediaCompositor(private val context: Context) {
 
             val sizeRatio = ((spec.fontSize.toFloat() / 22f).coerceIn(0.6f, 2.8f)) *
                 if (yShiftHalf > 0) 1.35f else 1f
-            val spannable = SpannableString(" ${spec.text.trim()} ").apply {
+            val wrappedText = spec.text.trim()
+                .chunked(26)
+                .joinToString("\n") { " ${it.trim()} " }
+            val spannable = SpannableString(wrappedText).apply {
                 setSpan(
                     RelativeSizeSpan(sizeRatio),
                     0,
@@ -976,7 +1032,27 @@ class MediaCompositor(private val context: Context) {
                 .setBackgroundFrameAnchor(ndcX, ndcY)
                 .setOverlayFrameAnchor(0f, 0f)
                 .build()
-            overlays.add(TextOverlay.createStaticTextOverlay(spannable, settings))
+            if (spec.startMs > 0L || spec.endMs > 0L) {
+                val startUs = spec.startMs.coerceAtLeast(0L) * 1000L
+                val endUs = if (spec.endMs > spec.startMs) spec.endMs * 1000L else Long.MAX_VALUE
+                overlays.add(
+                    object : TextOverlay() {
+                        override fun getText(presentationTimeUs: Long): SpannableString {
+                            return if (presentationTimeUs in startUs..endUs) {
+                                spannable
+                            } else {
+                                SpannableString("")
+                            }
+                        }
+
+                        override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+                            return settings
+                        }
+                    },
+                )
+            } else {
+                overlays.add(TextOverlay.createStaticTextOverlay(spannable, settings))
+            }
         }
         return if (overlays.isEmpty()) null else OverlayEffect(overlays)
     }

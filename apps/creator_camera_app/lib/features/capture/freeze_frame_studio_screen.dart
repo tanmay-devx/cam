@@ -36,8 +36,10 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
   bool _isBusy = false;
   bool _isRecording = false;
   int _elapsedMs = 0;
+  int _countdown = 0;
   String? _error;
   Timer? _timer;
+  Timer? _countdownTimer;
 
   @override
   void initState() {
@@ -50,6 +52,7 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _countdownTimer?.cancel();
     unawaited(_client.stopPreview());
     super.dispose();
   }
@@ -137,12 +140,55 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
       if (!mounted) return;
       _backgroundPhotoPath = path;
       await _client.stopPreview();
-      await _openCameraForStep(_FreezeStep.recordReaction);
+      if (_reactionVideoPath != null) {
+        setState(() => _step = _FreezeStep.edit);
+      } else {
+        await _openCameraForStep(_FreezeStep.recordReaction);
+      }
     } catch (error) {
       if (mounted) setState(() => _error = 'Photo capture failed: $error');
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
+  }
+
+  Future<void> _pickExistingBackgroundPhoto() async {
+    if (_isBusy) return;
+    setState(() => _isBusy = true);
+    try {
+      final picked = await _client.pickImageFile();
+      if (!mounted || picked == null || picked.isEmpty) return;
+      _backgroundPhotoPath = picked;
+      await _client.stopPreview();
+      if (_reactionVideoPath != null) {
+        setState(() => _step = _FreezeStep.edit);
+      } else {
+        await _openCameraForStep(_FreezeStep.recordReaction);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Image import failed: $error');
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  void _startReactionWithCountdown() {
+    if (_isBusy || _isRecording || _countdown > 0) return;
+    setState(() => _countdown = 3);
+    _countdownTimer?.cancel();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_countdown <= 1) {
+        timer.cancel();
+        setState(() => _countdown = 0);
+        unawaited(_toggleRecordReaction());
+      } else {
+        setState(() => _countdown -= 1);
+      }
+    });
   }
 
   Future<void> _toggleRecordReaction() async {
@@ -332,9 +378,36 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
                                   unawaited(_openCameraForStep(_step));
                                 },
                         ),
+                      if (!isPhotoStep && _reactionVideoPath != null)
+                        TextButton(
+                          onPressed: () async {
+                            await _client.stopPreview();
+                            if (mounted) setState(() => _step = _FreezeStep.edit);
+                          },
+                          child: const Text(
+                            'Keep Clip',
+                            style: TextStyle(color: Colors.amber),
+                          ),
+                        ),
                     ],
                   ),
                 ),
+                if (_countdown > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: CircleAvatar(
+                      radius: 28,
+                      backgroundColor: Colors.redAccent,
+                      child: Text(
+                        '$_countdown',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 26,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
                 if (_isRecording)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -356,38 +429,61 @@ class _FreezeFrameStudioScreenState extends State<FreezeFrameStudioScreen>
                 const Spacer(),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 32),
-                  child: GestureDetector(
-                    onTap: _isBusy
-                        ? null
-                        : (isPhotoStep
-                              ? _captureBackground
-                              : _toggleRecordReaction),
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 4),
-                      ),
-                      padding: const EdgeInsets.all(6),
-                      child: Center(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: _isRecording ? 30 : 60,
-                          height: _isRecording ? 30 : 60,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (isPhotoStep)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 20),
+                          child: IconButton.filledTonal(
+                            tooltip: 'Pick photo from gallery',
+                            onPressed: _isBusy ? null : _pickExistingBackgroundPhoto,
+                            icon: const Icon(Icons.photo_library),
+                          ),
+                        )
+                      else if (!_isRecording)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 20),
+                          child: IconButton.filledTonal(
+                            tooltip: '3s Countdown & Record',
+                            onPressed: _isBusy ? null : _startReactionWithCountdown,
+                            icon: const Icon(Icons.timer_3),
+                          ),
+                        ),
+                      GestureDetector(
+                        onTap: _isBusy
+                            ? null
+                            : (isPhotoStep
+                                  ? _captureBackground
+                                  : _toggleRecordReaction),
+                        child: Container(
+                          width: 80,
+                          height: 80,
                           decoration: BoxDecoration(
-                            color: _isBusy
-                                ? Colors.white38
-                                : (isPhotoStep
-                                      ? Colors.white
-                                      : Colors.redAccent),
-                            borderRadius: BorderRadius.circular(
-                              _isRecording ? 8 : 30,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 4),
+                          ),
+                          padding: const EdgeInsets.all(6),
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: _isRecording ? 30 : 60,
+                              height: _isRecording ? 30 : 60,
+                              decoration: BoxDecoration(
+                                color: _isBusy
+                                    ? Colors.white38
+                                    : (isPhotoStep
+                                          ? Colors.white
+                                          : Colors.redAccent),
+                                borderRadius: BorderRadius.circular(
+                                  _isRecording ? 8 : 30,
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],

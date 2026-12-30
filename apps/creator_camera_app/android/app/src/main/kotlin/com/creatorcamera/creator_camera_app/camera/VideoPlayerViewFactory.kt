@@ -46,6 +46,7 @@ private class NativeVideoPlayerView(
     private var muted: Boolean = params["muted"] as? Boolean ?: false
     private val looping: Boolean = params["looping"] as? Boolean ?: false
     private val autoPlay: Boolean = params["autoPlay"] as? Boolean ?: true
+    private val audioOnly: Boolean = params["audioOnly"] as? Boolean ?: false
 
     private var player: MediaPlayer? = null
     private var prepared: Boolean = false
@@ -131,7 +132,9 @@ private class NativeVideoPlayerView(
                 } else {
                     setDataSource(path)
                 }
-                setSurface(Surface(surfaceTexture))
+                if (!audioOnly) {
+                    setSurface(Surface(surfaceTexture))
+                }
                 isLooping = looping
                 val vol = if (muted) 0f else 1f
                 setVolume(vol, vol)

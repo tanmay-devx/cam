@@ -238,31 +238,30 @@ class Camera2SessionController(private val context: Context) {
         currentZoom = zoom.toFloat().coerceIn(minZoom, maxZoom)
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
-        try {
-            applyZoom(builder)
-            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-        } catch (_: Exception) {
-            // Safe ignore if closing.
+        val handler = backgroundHandler ?: return
+        handler.post {
+            try {
+                applyZoom(builder)
+                session.setRepeatingRequest(builder.build(), null, handler)
+            } catch (_: Exception) {
+                // Safe ignore if closing.
+            }
         }
     }
 
     fun setExposureCompensation(index: Int) {
         if (maxExposureIndex <= minExposureIndex) return
         currentExposureIndex = index.coerceIn(minExposureIndex, maxExposureIndex)
-        val builder = previewRequestBuilder ?: return
-        val session = captureSession ?: return
-        try {
-            applyExposure(builder)
-            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-        } catch (_: Exception) {
-            // Safe ignore if closing.
-        }
+        manualIso = null
+        manualExposureTimeNs = null
+        reapplyRepeatingRequest()
     }
 
     fun focusAndMeter(normalizedX: Double, normalizedY: Double) {
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
         val array = activeArraySize ?: return
+        val handler = backgroundHandler ?: return
         if (maxAfRegions <= 0 && maxAeRegions <= 0) return
 
         val rect = mapNormalizedPointToMeteringRect(
@@ -272,41 +271,35 @@ class Camera2SessionController(private val context: Context) {
         )
         val meteringRect = MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX)
 
-        try {
-            if (maxAfRegions > 0) {
-                builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(meteringRect))
-                builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
-            }
-            if (maxAeRegions > 0) {
-                builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(meteringRect))
-            }
-
-            // Trigger single AF scan, then return repeating request to continuous AF.
-            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
-            session.capture(builder.build(), null, backgroundHandler)
-            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
-            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-
-            backgroundHandler?.postDelayed({
-                val activeBuilder = previewRequestBuilder ?: return@postDelayed
-                val activeSession = captureSession ?: return@postDelayed
-                try {
-                    activeBuilder.set(
-                        CaptureRequest.CONTROL_AF_MODE,
-                        if (isRecording) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
-                        else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
-                    )
-                    activeSession.setRepeatingRequest(
-                        activeBuilder.build(),
-                        null,
-                        backgroundHandler,
-                    )
-                } catch (_: Exception) {
-                    // Safe teardown ignore.
+        handler.post {
+            try {
+                if (maxAfRegions > 0) {
+                    builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(meteringRect))
+                    builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
                 }
-            }, 2500L)
-        } catch (_: Exception) {
-            // Safe ignore if camera closed mid-focus.
+                if (maxAeRegions > 0) {
+                    builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(meteringRect))
+                }
+
+                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+                session.capture(builder.build(), null, handler)
+                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
+                session.setRepeatingRequest(builder.build(), null, handler)
+
+                handler.postDelayed({
+                    val activeBuilder = previewRequestBuilder ?: return@postDelayed
+                    val activeSession = captureSession ?: return@postDelayed
+                    if (manualFocusDiopters != null) return@postDelayed
+                    try {
+                        applyManualControls(activeBuilder, isVideo = isRecording)
+                        activeSession.setRepeatingRequest(activeBuilder.build(), null, handler)
+                    } catch (_: Exception) {
+                        // Safe teardown ignore.
+                    }
+                }, 2500L)
+            } catch (_: Exception) {
+                // Safe ignore if camera closed mid-focus.
+            }
         }
     }
 
@@ -430,11 +423,14 @@ class Camera2SessionController(private val context: Context) {
         flashEnabled = enabled && hasFlash
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
-        try {
-            applyFlashMode(builder)
-            session.setRepeatingRequest(builder.build(), null, backgroundHandler)
-        } catch (_: Exception) {
-            // Device may reject repeating request if closing.
+        val handler = backgroundHandler ?: return
+        handler.post {
+            try {
+                applyFlashMode(builder)
+                session.setRepeatingRequest(builder.build(), null, handler)
+            } catch (_: Exception) {
+                // Device may reject repeating request if closing.
+            }
         }
     }
 
@@ -459,18 +455,10 @@ class Camera2SessionController(private val context: Context) {
             val captureBuilder =
                 device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(reader.surface)
-                    set(
-                        CaptureRequest.CONTROL_AF_MODE,
-                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
-                    )
                     set(CaptureRequest.JPEG_ORIENTATION, computeJpegOrientation())
-                    if (hasFlash) {
-                        set(
-                            CaptureRequest.FLASH_MODE,
-                            if (flashEnabled) CaptureRequest.FLASH_MODE_TORCH
-                            else CaptureRequest.FLASH_MODE_OFF,
-                        )
-                    }
+                    applyFlashMode(this)
+                    applyZoom(this)
+                    applyExposure(this)
                 }
 
             session.capture(
@@ -1024,9 +1012,10 @@ class Camera2SessionController(private val context: Context) {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
             val iso = (manualIso ?: minIso.coerceAtLeast(100)).coerceIn(minIso, maxIso)
             val expNs = (manualExposureTimeNs ?: 16_666_667L)
-                .coerceIn(minExposureTimeNs, maxExposureTimeNs)
+                .coerceIn(minExposureTimeNs, maxExposureTimeNs.coerceAtMost(125_000_000L))
             builder.set(CaptureRequest.SENSOR_SENSITIVITY, iso)
             builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, expNs)
+            builder.set(CaptureRequest.SENSOR_FRAME_DURATION, expNs.coerceAtLeast(16_666_667L))
         } else {
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
         }

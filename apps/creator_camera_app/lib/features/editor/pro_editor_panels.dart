@@ -70,6 +70,7 @@ class ProTrimPanel extends StatelessWidget {
     required this.onPrimaryChanged,
     required this.onSecondaryChanged,
     required this.onReset,
+    this.onChangeEnd,
   });
 
   final int primaryDurationMs;
@@ -81,6 +82,7 @@ class ProTrimPanel extends StatelessWidget {
   final void Function(int startMs, int endMs) onPrimaryChanged;
   final void Function(int startMs, int endMs) onSecondaryChanged;
   final VoidCallback onReset;
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +130,7 @@ class ProTrimPanel extends StatelessWidget {
           max: pMax,
           activeColor: Colors.amber,
           onChanged: (v) => onPrimaryChanged(v.start.round(), v.end.round()),
+          onChangeEnd: (_) => onChangeEnd?.call(),
         ),
         Row(
           children: [
@@ -148,6 +151,7 @@ class ProTrimPanel extends StatelessWidget {
           max: sMax,
           activeColor: Colors.amber,
           onChanged: (v) => onSecondaryChanged(v.start.round(), v.end.round()),
+          onChangeEnd: (_) => onChangeEnd?.call(),
         ),
       ],
     );
@@ -229,11 +233,13 @@ class ProColorPanel extends StatelessWidget {
     required this.adjustments,
     required this.onChanged,
     required this.onReset,
+    this.onPresetOrSliderEnd,
   });
 
   final VideoAdjustments adjustments;
   final ValueChanged<VideoAdjustments> onChanged;
   final VoidCallback onReset;
+  final VoidCallback? onPresetOrSliderEnd;
 
   static const _presets = <(String, String)>[
     ('none', 'Natural'),
@@ -261,8 +267,10 @@ class ProColorPanel extends StatelessWidget {
                       child: ChoiceChip(
                         label: Text(p.$2),
                         selected: selected,
-                        onSelected: (_) =>
-                            onChanged(adjustments.copyWith(filterPreset: p.$1)),
+                        onSelected: (_) {
+                          onChanged(adjustments.copyWith(filterPreset: p.$1));
+                          onPresetOrSliderEnd?.call();
+                        },
                       ),
                     );
                   }).toList(),
@@ -286,6 +294,7 @@ class ProColorPanel extends StatelessWidget {
           max: 0.5,
           valueLabel: adjustments.brightness.toStringAsFixed(2),
           onChanged: (v) => onChanged(adjustments.copyWith(brightness: v)),
+          onChangeEnd: onPresetOrSliderEnd,
         ),
         _CompactSliderRow(
           label: 'Contrast',
@@ -294,6 +303,7 @@ class ProColorPanel extends StatelessWidget {
           max: 0.5,
           valueLabel: adjustments.contrast.toStringAsFixed(2),
           onChanged: (v) => onChanged(adjustments.copyWith(contrast: v)),
+          onChangeEnd: onPresetOrSliderEnd,
         ),
         _CompactSliderRow(
           label: 'Color',
@@ -302,6 +312,7 @@ class ProColorPanel extends StatelessWidget {
           max: 2.0,
           valueLabel: '${(adjustments.saturation * 100).round()}%',
           onChanged: (v) => onChanged(adjustments.copyWith(saturation: v)),
+          onChangeEnd: onPresetOrSliderEnd,
         ),
       ],
     );
@@ -315,12 +326,14 @@ class ProAudioPanel extends StatelessWidget {
     required this.onChanged,
     required this.onPickMusic,
     required this.onClearMusic,
+    this.onChangeEnd,
   });
 
   final AudioTrackSettings settings;
   final ValueChanged<AudioTrackSettings> onChanged;
   final VoidCallback onPickMusic;
   final VoidCallback onClearMusic;
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +352,7 @@ class ProAudioPanel extends StatelessWidget {
           max: 1.5,
           valueLabel: '${(settings.primaryVolume * 100).round()}%',
           onChanged: (v) => onChanged(settings.copyWith(primaryVolume: v)),
+          onChangeEnd: onChangeEnd,
         ),
         _CompactSliderRow(
           label: 'Overlay',
@@ -347,6 +361,7 @@ class ProAudioPanel extends StatelessWidget {
           max: 1.5,
           valueLabel: '${(settings.secondaryVolume * 100).round()}%',
           onChanged: (v) => onChanged(settings.copyWith(secondaryVolume: v)),
+          onChangeEnd: onChangeEnd,
         ),
         Row(
           children: [
@@ -384,6 +399,7 @@ class ProAudioPanel extends StatelessWidget {
             max: 1.0,
             valueLabel: '${(settings.musicVolume * 100).round()}%',
             onChanged: (v) => onChanged(settings.copyWith(musicVolume: v)),
+            onChangeEnd: onChangeEnd,
           ),
       ],
     );
@@ -398,6 +414,7 @@ class _CompactSliderRow extends StatelessWidget {
     required this.max,
     required this.valueLabel,
     required this.onChanged,
+    this.onChangeEnd,
   });
 
   final String label;
@@ -406,6 +423,7 @@ class _CompactSliderRow extends StatelessWidget {
   final double max;
   final String valueLabel;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -425,6 +443,7 @@ class _CompactSliderRow extends StatelessWidget {
             max: max,
             activeColor: Colors.amber,
             onChanged: onChanged,
+            onChangeEnd: (_) => onChangeEnd?.call(),
           ),
         ),
         SizedBox(

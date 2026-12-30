@@ -37,6 +37,34 @@ final cameraPreferencesProvider = StateProvider<CameraPreferences>(
   (ref) => const CameraPreferences(),
 );
 
+/// Configurable Milestone H NestJS backend connection settings.
+final class BackendSettings {
+  const BackendSettings({
+    this.baseUrl = 'http://127.0.0.1:3000/api/v1',
+    this.bearerToken = '',
+    this.devUserId = 'local-creator-dev',
+  });
+
+  final String baseUrl;
+  final String bearerToken;
+  final String devUserId;
+
+  BackendSettings copyWith({
+    String? baseUrl,
+    String? bearerToken,
+    String? devUserId,
+  }) =>
+      BackendSettings(
+        baseUrl: baseUrl ?? this.baseUrl,
+        bearerToken: bearerToken ?? this.bearerToken,
+        devUserId: devUserId ?? this.devUserId,
+      );
+}
+
+final backendSettingsProvider = StateProvider<BackendSettings>(
+  (ref) => const BackendSettings(),
+);
+
 /// Reactive repository of offline [MediaProject] JSON documents.
 final projectsProvider =
     AsyncNotifierProvider<ProjectsNotifier, List<MediaProject>>(

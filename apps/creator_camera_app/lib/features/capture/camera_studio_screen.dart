@@ -84,6 +84,7 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   bool _videoStabilization = false;
   int _thermalStatus = 0;
   Timer? _thermalTimer;
+  bool _isRouteCurrent = true;
 
   @override
   void initState() {
@@ -92,6 +93,12 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
     _client.setVolumeShutterListener(_handleVolumeShutter);
     _startThermalMonitor();
     unawaited(_bootstrap());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _isRouteCurrent = ModalRoute.of(context)?.isCurrent ?? true;
   }
 
   bool get _isTabActive => ref.read(activeTabIndexProvider) == 1;
@@ -123,16 +130,14 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   }
 
   Future<void> _syncVolumeShutter() async {
-    final routeIsCurrent =
-        mounted && _isTabActive && (ModalRoute.of(context)?.isCurrent ?? true);
+    final routeIsCurrent = mounted && _isTabActive && _isRouteCurrent;
     await _client.setVolumeShutterEnabled(
       _volumeShutterEnabled && routeIsCurrent,
     );
   }
 
   void _handleVolumeShutter(String direction) {
-    if (!mounted || !_volumeShutterEnabled) return;
-    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (!mounted || !_volumeShutterEnabled || !_isRouteCurrent) return;
     if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) {
       return;
     }
@@ -185,7 +190,11 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
   }
 
   Future<void> _selectLens(CameraLensOption lens) async {
-    if (_isBusy || _isRecording || lens.cameraId == _activeCamera?.cameraId) {
+    if (_isRecording) {
+      _showSnack('Stop recording or use Flip button to switch cameras.');
+      return;
+    }
+    if (_isBusy || lens.cameraId == _activeCamera?.cameraId) {
       return;
     }
     final cams = _capabilities?.cameras ?? const <CameraDeviceInfo>[];
@@ -770,81 +779,110 @@ class _CameraStudioScreenState extends ConsumerState<CameraStudioScreen>
                   const SizedBox(height: 6),
                 ],
                 _buildTopBar(),
-                ThermalWarningBanner(thermalStatus: _thermalStatus),
-                const Spacer(),
-                if (_showProDrawer && _manualCaps != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: ProManualControlsDrawer(
-                      caps: _manualCaps!,
-                      manualFocusDiopters: _manualFocusDiopters,
-                      awbMode: _awbMode,
-                      manualIso: _manualIso,
-                      manualExposureTimeNs: _manualExposureTimeNs,
-                      stabilizationEnabled: _videoStabilization,
-                      onFocusChanged: (diopters) {
-                        setState(() => _manualFocusDiopters = diopters);
-                        unawaited(_client.setFocusDistance(diopters));
-                      },
-                      onAwbChanged: (mode) {
-                        setState(() => _awbMode = mode);
-                        unawaited(_client.setWhiteBalanceMode(mode));
-                      },
-                      onManualExposureChanged: (iso, expNs) {
-                        setState(() {
-                          _manualIso = iso;
-                          _manualExposureTimeNs = expNs;
-                        });
-                        unawaited(_client.setManualExposure(iso, expNs));
-                      },
-                      onStabilizationChanged: (enabled) {
-                        setState(() => _videoStabilization = enabled);
-                        unawaited(_client.setVideoStabilizationEnabled(enabled));
-                      },
-                      onResetAll: () {
-                        setState(() {
-                          _manualFocusDiopters = null;
-                          _awbMode = 'auto';
-                          _manualIso = null;
-                          _manualExposureTimeNs = null;
-                        });
-                        unawaited(_client.setFocusDistance(null));
-                        unawaited(_client.setWhiteBalanceMode('auto'));
-                        unawaited(_client.setManualExposure(null, null));
-                      },
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ThermalWarningBanner(thermalStatus: _thermalStatus),
+                          if (_showProDrawer && _manualCaps != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: ProManualControlsDrawer(
+                                caps: _manualCaps!,
+                                manualFocusDiopters: _manualFocusDiopters,
+                                awbMode: _awbMode,
+                                manualIso: _manualIso,
+                                manualExposureTimeNs: _manualExposureTimeNs,
+                                stabilizationEnabled: _videoStabilization,
+                                onFocusChanged: (diopters) {
+                                  setState(
+                                    () => _manualFocusDiopters = diopters,
+                                  );
+                                  unawaited(_client.setFocusDistance(diopters));
+                                },
+                                onAwbChanged: (mode) {
+                                  setState(() => _awbMode = mode);
+                                  unawaited(_client.setWhiteBalanceMode(mode));
+                                },
+                                onManualExposureChanged: (iso, expNs) {
+                                  setState(() {
+                                    _manualIso = iso;
+                                    _manualExposureTimeNs = expNs;
+                                  });
+                                  unawaited(
+                                    _client.setManualExposure(iso, expNs),
+                                  );
+                                },
+                                onStabilizationChanged: (enabled) {
+                                  setState(
+                                    () => _videoStabilization = enabled,
+                                  );
+                                  unawaited(
+                                    _client.setVideoStabilizationEnabled(
+                                      enabled,
+                                    ),
+                                  );
+                                },
+                                onResetAll: () {
+                                  setState(() {
+                                    _manualFocusDiopters = null;
+                                    _awbMode = 'auto';
+                                    _manualIso = null;
+                                    _manualExposureTimeNs = null;
+                                  });
+                                  unawaited(_client.setFocusDistance(null));
+                                  unawaited(_client.setWhiteBalanceMode('auto'));
+                                  unawaited(
+                                    _client.setManualExposure(null, null),
+                                  );
+                                },
+                              ),
+                            ),
+                          if (_lenses.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: LensSelectorBar(
+                                lenses: _lenses,
+                                activeCameraId: _activeCamera?.cameraId,
+                                supportsConcurrentDual:
+                                    _capabilities
+                                        ?.concurrent
+                                        .supportsTrueDualCamera ??
+                                    false,
+                                onSelectLens: (lens) =>
+                                    unawaited(_selectLens(lens)),
+                                onDualTap: () =>
+                                    unawaited(_handleDualModeTap()),
+                              ),
+                            ),
+                          if (showZoomPills)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _ZoomPills(
+                                zoom: _zoom,
+                                maxZoom: caps.maxZoom,
+                                onSelect: (z) => unawaited(_setZoom(z)),
+                              ),
+                            ),
+                          if (_isRecording)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _RecordingPill(
+                                label: _isFlippingDuringRecord
+                                    ? 'Flipping...'
+                                    : _formatDuration(
+                                        _logicalElapsedOffsetMs + _elapsedMs,
+                                      ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                if (_lenses.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: LensSelectorBar(
-                      lenses: _lenses,
-                      activeCameraId: _activeCamera?.cameraId,
-                      supportsConcurrentDual:
-                          _capabilities?.concurrent.supportsTrueDualCamera ??
-                          false,
-                      onSelectLens: (lens) => unawaited(_selectLens(lens)),
-                      onDualTap: () => unawaited(_handleDualModeTap()),
-                    ),
-                  ),
-                if (showZoomPills)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _ZoomPills(
-                      zoom: _zoom,
-                      maxZoom: caps.maxZoom,
-                      onSelect: (z) => unawaited(_setZoom(z)),
-                    ),
-                  ),
-                if (_isRecording)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _RecordingPill(
-                      label: _isFlippingDuringRecord
-                          ? 'Flipping...'
-                          : _formatDuration(_logicalElapsedOffsetMs + _elapsedMs),
-                    ),
-                  ),
+                ),
                 _buildBottomControls(),
               ],
             ),

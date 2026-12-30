@@ -1134,6 +1134,8 @@ struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
   var fontSize: Double
   var colorValue: Int64
   var backgroundColorValue: Int64
+  var startMs: Int64
+  var endMs: Int64
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -1144,6 +1146,8 @@ struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
     let fontSize = pigeonVar_list[3] as! Double
     let colorValue = pigeonVar_list[4] as! Int64
     let backgroundColorValue = pigeonVar_list[5] as! Int64
+    let startMs = pigeonVar_list[6] as! Int64
+    let endMs = pigeonVar_list[7] as! Int64
 
     return WireTextOverlaySpec(
       text: text,
@@ -1151,7 +1155,9 @@ struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
       normalizedY: normalizedY,
       fontSize: fontSize,
       colorValue: colorValue,
-      backgroundColorValue: backgroundColorValue
+      backgroundColorValue: backgroundColorValue,
+      startMs: startMs,
+      endMs: endMs
     )
   }
   func toList() -> [Any?] {
@@ -1162,13 +1168,15 @@ struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
       fontSize,
       colorValue,
       backgroundColorValue,
+      startMs,
+      endMs,
     ]
   }
   static func == (lhs: WireTextOverlaySpec, rhs: WireTextOverlaySpec) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return CameraApiPigeonInternal.deepEquals(lhs.text, rhs.text) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.fontSize, rhs.fontSize) && CameraApiPigeonInternal.deepEquals(lhs.colorValue, rhs.colorValue) && CameraApiPigeonInternal.deepEquals(lhs.backgroundColorValue, rhs.backgroundColorValue)
+    return CameraApiPigeonInternal.deepEquals(lhs.text, rhs.text) && CameraApiPigeonInternal.deepEquals(lhs.normalizedX, rhs.normalizedX) && CameraApiPigeonInternal.deepEquals(lhs.normalizedY, rhs.normalizedY) && CameraApiPigeonInternal.deepEquals(lhs.fontSize, rhs.fontSize) && CameraApiPigeonInternal.deepEquals(lhs.colorValue, rhs.colorValue) && CameraApiPigeonInternal.deepEquals(lhs.backgroundColorValue, rhs.backgroundColorValue) && CameraApiPigeonInternal.deepEquals(lhs.startMs, rhs.startMs) && CameraApiPigeonInternal.deepEquals(lhs.endMs, rhs.endMs)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -1179,10 +1187,12 @@ struct WireTextOverlaySpec: Hashable, CustomStringConvertible {
     CameraApiPigeonInternal.deepHash(value: fontSize, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: colorValue, hasher: &hasher)
     CameraApiPigeonInternal.deepHash(value: backgroundColorValue, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: startMs, hasher: &hasher)
+    CameraApiPigeonInternal.deepHash(value: endMs, hasher: &hasher)
   }
 
   public var description: String {
-    return "WireTextOverlaySpec(text: \(String(describing: text)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), fontSize: \(String(describing: fontSize)), colorValue: \(String(describing: colorValue)), backgroundColorValue: \(String(describing: backgroundColorValue)))"
+    return "WireTextOverlaySpec(text: \(String(describing: text)), normalizedX: \(String(describing: normalizedX)), normalizedY: \(String(describing: normalizedY)), fontSize: \(String(describing: fontSize)), colorValue: \(String(describing: colorValue)), backgroundColorValue: \(String(describing: backgroundColorValue)), startMs: \(String(describing: startMs)), endMs: \(String(describing: endMs)))"
   }
 }
 
@@ -1792,6 +1802,8 @@ protocol CameraEngineHostApi {
   func setVideoStabilizationEnabled(enabled: Bool) throws
   /// Queries Android PowerManager thermal status (0 = none .. 6 = shutdown).
   func getThermalStatus() throws -> Int64
+  /// Opens Android image picker and returns a readable local file path for freeze-frame import.
+  func pickImageFile(completion: @escaping (Result<String?, Error>) -> Void)
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -2523,6 +2535,22 @@ class CameraEngineHostApiSetup {
       }
     } else {
       getThermalStatusChannel.setMessageHandler(nil)
+    }
+    /// Opens Android image picker and returns a readable local file path for freeze-frame import.
+    let pickImageFileChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickImageFile\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      pickImageFileChannel.setMessageHandler { _, reply in
+        api.pickImageFile { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      pickImageFileChannel.setMessageHandler(nil)
     }
   }
 }

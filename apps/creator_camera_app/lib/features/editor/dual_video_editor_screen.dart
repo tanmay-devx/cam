@@ -35,8 +35,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
 
   MethodChannel? _primaryChannel;
   MethodChannel? _secondaryChannel;
+  MethodChannel? _musicChannel;
   Timer? _syncTimer;
   Timer? _persistDebounce;
+  int _lastAutoSeekMs = 0;
 
   late final String _projectId;
   late String _primaryPath;
@@ -131,6 +133,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     _persistDebounce?.cancel();
     unawaited(_primaryChannel?.invokeMethod<void>('pause'));
     unawaited(_secondaryChannel?.invokeMethod<void>('pause'));
+    unawaited(_musicChannel?.invokeMethod<void>('pause'));
     super.dispose();
   }
 
@@ -155,6 +158,9 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
           }
         }
       });
+      if (!_history.canUndo && !_history.canRedo) {
+        _history = EditorHistory<MediaProject>(_buildProjectSnapshot());
+      }
       await _persistProject();
     } catch (_) {
       // Safe fallback; PlatformViews handle missing/transient metadata.
@@ -285,6 +291,11 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     unawaited(_syncPreviewAudio());
   }
 
+  void _onMusicCreated(int viewId) {
+    _musicChannel = MethodChannel('com.creatorcamera/video_player_$viewId');
+    unawaited(_syncPreviewAudio());
+  }
+
   Future<void> _syncPreviewAudio() async {
     await _primaryChannel?.invokeMethod<void>(
       'setVolume',
@@ -293,6 +304,10 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     await _secondaryChannel?.invokeMethod<void>(
       'setVolume',
       _audioSettings.secondaryVolume.clamp(0.0, 1.0),
+    );
+    await _musicChannel?.invokeMethod<void>(
+      'setVolume',
+      _audioSettings.musicVolume.clamp(0.0, 1.0),
     );
   }
 
@@ -310,7 +325,12 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
         final trimEnd = _primaryTrimEndMs > _primaryTrimStartMs
             ? _primaryTrimEndMs
             : dur;
-        if (_isPlaying && trimEnd > 0 && pos >= trimEnd) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        if (_isPlaying &&
+            trimEnd > 0 &&
+            (pos >= trimEnd || pos < _primaryTrimStartMs - 250) &&
+            nowMs - _lastAutoSeekMs > 500) {
+          _lastAutoSeekMs = nowMs;
           await _seekTo(_primaryTrimStartMs);
           return;
         }
@@ -329,6 +349,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     final cmd = nextPlay ? 'play' : 'pause';
     await _primaryChannel?.invokeMethod<void>(cmd);
     await _secondaryChannel?.invokeMethod<void>(cmd);
+    await _musicChannel?.invokeMethod<void>(cmd);
   }
 
   Future<void> _seekTo(int ms) async {
@@ -337,6 +358,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
     final secTarget = (_secondaryTrimStartMs + (ms - _primaryTrimStartMs))
         .clamp(0, _secondaryDurationMs);
     await _secondaryChannel?.invokeMethod<void>('seekTo', secTarget);
+    await _musicChannel?.invokeMethod<void>('seekTo', ms);
   }
 
   void _updateOverlay(PipOverlaySettings next, {bool commit = true}) {
@@ -531,6 +553,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
   Future<void> _openExport() async {
     await _primaryChannel?.invokeMethod<void>('pause');
     await _secondaryChannel?.invokeMethod<void>('pause');
+    await _musicChannel?.invokeMethod<void>('pause');
     if (mounted) setState(() => _isPlaying = false);
     await _persistProject();
 
@@ -596,6 +619,8 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                     fontSize: t.fontSize,
                     colorValue: t.colorValue,
                     backgroundColorValue: t.backgroundColorValue,
+                    startMs: t.startMs,
+                    endMs: t.endMs,
                   ),
                 )
                 .toList(),
@@ -619,29 +644,34 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Pro Editor', style: TextStyle(fontSize: 17)),
+        title: const Text('Editor', style: TextStyle(fontSize: 17)),
         actions: [
           IconButton(
             tooltip: 'Undo',
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
             onPressed: _history.canUndo ? _undo : null,
             icon: const Icon(Icons.undo, size: 20),
           ),
           IconButton(
             tooltip: 'Redo',
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: EdgeInsets.zero,
             onPressed: _history.canRedo ? _redo : null,
             icon: const Icon(Icons.redo, size: 20),
           ),
           Padding(
-            padding: const EdgeInsets.only(right: 10),
+            padding: const EdgeInsets.only(right: 8, left: 4),
             child: FilledButton.icon(
               onPressed: _openExport,
               style: FilledButton.styleFrom(
                 backgroundColor: Colors.amber,
                 foregroundColor: Colors.black,
                 visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
               ),
-              icon: const Icon(Icons.download, size: 18),
-              label: const Text('Export'),
+              icon: const Icon(Icons.download, size: 17),
+              label: const Text('Export', style: TextStyle(fontSize: 13)),
             ),
           ),
         ],
@@ -783,9 +813,14 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                               ],
                             ),
                     ),
-                    // Interactive Draggable Text Overlays
+                    // Interactive Draggable Text Overlays (respects timed caption windows)
                     for (var i = 0; i < _textOverlays.length; i++)
-                      _DraggableTextPreview(
+                      if ((_textOverlays[i].startMs <= 0 &&
+                              _textOverlays[i].endMs <= 0) ||
+                          (_positionMs >= _textOverlays[i].startMs &&
+                              (_textOverlays[i].endMs <= 0 ||
+                                  _positionMs <= _textOverlays[i].endMs)))
+                        _DraggableTextPreview(
                         item: _textOverlays[i],
                         canvasWidth: canvasW,
                         canvasHeight: canvasH,
@@ -922,6 +957,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                     });
                     _schedulePersist();
                   },
+                  onChangeEnd: _commitHistorySnapshot,
                   onReset: () {
                     setState(() {
                       _primaryTrimStartMs = 0;
@@ -947,6 +983,7 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                     setState(() => _adjustments = next);
                     _schedulePersist();
                   },
+                  onPresetOrSliderEnd: _commitHistorySnapshot,
                   onReset: () {
                     setState(() => _adjustments = const VideoAdjustments());
                     _commitHistorySnapshot();
@@ -959,15 +996,39 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                     unawaited(_syncPreviewAudio());
                     _schedulePersist();
                   },
+                  onChangeEnd: _commitHistorySnapshot,
                   onPickMusic: () => unawaited(_pickMusic()),
                   onClearMusic: () {
                     setState(
                       () => _audioSettings = _audioSettings.copyWith(clearMusic: true),
                     );
+                    _musicChannel = null;
                     _commitHistorySnapshot();
                   },
                 ),
             },
+            if (_audioSettings.musicUri != null &&
+                _audioSettings.musicUri!.isNotEmpty)
+              SizedBox(
+                width: 1,
+                height: 1,
+                child: Opacity(
+                  opacity: 0.01,
+                  child: AndroidView(
+                    key: ValueKey('music_${_audioSettings.musicUri}'),
+                    viewType: 'com.creatorcamera/video_player',
+                    creationParams: {
+                      'path': _audioSettings.musicUri,
+                      'audioOnly': true,
+                      'muted': false,
+                      'looping': true,
+                      'autoPlay': _isPlaying,
+                    },
+                    creationParamsCodec: const StandardMessageCodec(),
+                    onPlatformViewCreated: _onMusicCreated,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1049,27 +1110,40 @@ class _DualVideoEditorScreenState extends State<DualVideoEditorScreen> {
                   onChangeEnd: (_) => _commitHistorySnapshot(),
                 ),
               ),
-              for (final corner in [
-                ('TL', 0.04, 0.04),
-                ('TR', maxCornerX, 0.04),
-                ('BL', 0.04, 0.65),
-                ('BR', maxCornerX, 0.65),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(left: 2),
-                  child: ActionChip(
-                    label: Text(corner.$1, style: const TextStyle(fontSize: 11)),
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    onPressed: () => _updateOverlay(
-                      _overlay.copyWith(
-                        normalizedX: corner.$2,
-                        normalizedY: corner.$3,
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                const Text(
+                  'Corner: ',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                for (final corner in [
+                  ('Top-Left', 0.04, 0.04),
+                  ('Top-Right', maxCornerX, 0.04),
+                  ('Bot-Left', 0.04, 0.65),
+                  ('Bot-Right', maxCornerX, 0.65),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ActionChip(
+                      label: Text(
+                        corner.$1,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _updateOverlay(
+                        _overlay.copyWith(
+                          normalizedX: corner.$2,
+                          normalizedY: corner.$3,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ],

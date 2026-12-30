@@ -13,6 +13,7 @@ class CameraEngineHostApiImpl(
     private val volumeShutterToggle: (Boolean) -> Unit,
     private val videoPicker: ((Result<String?>) -> Unit) -> Unit,
     private val audioPicker: ((Result<String?>) -> Unit) -> Unit,
+    private val imagePicker: ((Result<String?>) -> Unit) -> Unit,
     private val permissionRequester: ((Result<WirePermissionStatus>) -> Unit) -> Unit,
 ) : CameraEngineHostApi {
 
@@ -294,6 +295,10 @@ class CameraEngineHostApiImpl(
 
     override fun getThermalStatus(): Long {
         return controller.getThermalStatus().toLong()
+    }
+
+    override fun pickImageFile(callback: (Result<String?>) -> Unit) {
+        imagePicker(callback)
     }
 
     private fun <T> Result<T>.mapError(code: String): Result<T> {

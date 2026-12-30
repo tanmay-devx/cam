@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_providers.dart';
+import '../ai_studio/creator_api_client.dart';
 import '../gallery/gallery_screen.dart';
 import 'device_capabilities_screen.dart';
 
@@ -139,6 +140,80 @@ class SettingsScreen extends ConsumerWidget {
                       content: Text(
                         'Camera: ${status.cameraGranted ? 'Granted' : 'Denied'} • '
                         'Mic: ${status.microphoneGranted ? 'Granted' : 'Denied'}',
+                      ),
+                    ),
+                  );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Cloud Backend & AI Server',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cloud_sync, color: Color(0xFFFFB300)),
+              title: const Text('NestJS Backend URL'),
+              subtitle: Text(ref.watch(backendSettingsProvider).baseUrl),
+              trailing: const Icon(Icons.edit),
+              onTap: () async {
+                final cfg = ref.read(backendSettingsProvider);
+                final ctrl = TextEditingController(text: cfg.baseUrl);
+                final next = await showDialog<String>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Backend API URL'),
+                    content: TextField(
+                      controller: ctrl,
+                      decoration: const InputDecoration(
+                        hintText: 'http://127.0.0.1:3000/api/v1',
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                      FilledButton(
+                        onPressed: () =>
+                            Navigator.of(ctx).pop(ctrl.text.trim()),
+                        child: const Text('Save'),
+                      ),
+                    ],
+                  ),
+                );
+                ctrl.dispose();
+                if (next != null && next.isNotEmpty) {
+                  ref.read(backendSettingsProvider.notifier).state = cfg
+                      .copyWith(baseUrl: next);
+                }
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.health_and_safety, color: Color(0xFFFFB300)),
+              title: const Text('Test Backend Connection'),
+              subtitle: const Text('Verify Postgres, Redis & AI provider keys'),
+              onTap: () async {
+                final cfg = ref.read(backendSettingsProvider);
+                final report = await CreatorApiClient(
+                  baseUrl: cfg.baseUrl,
+                  bearerToken: cfg.bearerToken,
+                  devUserId: cfg.devUserId,
+                ).checkHealth();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        report.reachable
+                            ? 'Online — DB: ${report.database}, Redis: ${report.redis}, AI Scripts: ${report.aiScriptConfigured}, Whisper: ${report.aiCaptionsConfigured}'
+                            : 'Unreachable: ${report.errorMessage}',
                       ),
                     ),
                   );

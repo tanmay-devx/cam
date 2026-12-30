@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:project_model/project_model.dart';
 
 import '../../app/app_providers.dart';
+import '../ai_studio/caption_editor_screen.dart';
+import '../ai_studio/creator_api_client.dart';
 import '../editor/dual_photo_editor_screen.dart';
 import '../editor/dual_video_editor_screen.dart';
 import '../editor/freeze_frame_editor_screen.dart';
@@ -97,6 +99,29 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
     controller.dispose();
     if (newTitle == null || newTitle.isEmpty) return;
     await ref.read(projectsProvider.notifier).renameProject(project, newTitle);
+  }
+
+  Future<void> _syncProjectToCloud(MediaProject project) async {
+    final cfg = ref.read(backendSettingsProvider);
+    final api = CreatorApiClient(
+      baseUrl: cfg.baseUrl,
+      bearerToken: cfg.bearerToken,
+      devUserId: cfg.devUserId,
+    );
+    try {
+      await api.syncProject(project);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Synced "${project.title}" to backend.')),
+        );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Cloud sync failed: $e')));
+    }
   }
 
   Future<void> _duplicateProject(MediaProject project) async {
@@ -469,14 +494,28 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
               unawaited(_renameProject(project));
             } else if (action == 'duplicate') {
               unawaited(_duplicateProject(project));
+            } else if (action == 'captions') {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => CaptionEditorScreen(initialProject: project),
+                ),
+              );
+            } else if (action == 'sync') {
+              unawaited(_syncProjectToCloud(project));
             } else if (action == 'delete') {
               unawaited(_deleteProject(project, allProjects));
             }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'rename', child: Text('Rename')),
-            PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
-            PopupMenuItem(value: 'delete', child: Text('Delete')),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'rename', child: Text('Rename')),
+            const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+            if (!isDualPhoto)
+              const PopupMenuItem(
+                value: 'captions',
+                child: Text('Captions (.srt)'),
+              ),
+            const PopupMenuItem(value: 'sync', child: Text('Sync to Cloud')),
+            const PopupMenuItem(value: 'delete', child: Text('Delete')),
           ],
         ),
         onTap: filesExist

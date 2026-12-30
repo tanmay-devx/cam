@@ -1133,7 +1133,9 @@ data class WireTextOverlaySpec (
   val normalizedY: Double,
   val fontSize: Double,
   val colorValue: Long,
-  val backgroundColorValue: Long
+  val backgroundColorValue: Long,
+  val startMs: Long,
+  val endMs: Long
 )
  {
   companion object {
@@ -1144,7 +1146,9 @@ data class WireTextOverlaySpec (
       val fontSize = pigeonVar_list[3] as Double
       val colorValue = pigeonVar_list[4] as Long
       val backgroundColorValue = pigeonVar_list[5] as Long
-      return WireTextOverlaySpec(text, normalizedX, normalizedY, fontSize, colorValue, backgroundColorValue)
+      val startMs = pigeonVar_list[6] as Long
+      val endMs = pigeonVar_list[7] as Long
+      return WireTextOverlaySpec(text, normalizedX, normalizedY, fontSize, colorValue, backgroundColorValue, startMs, endMs)
     }
   }
   fun toList(): List<Any?> {
@@ -1155,6 +1159,8 @@ data class WireTextOverlaySpec (
       fontSize,
       colorValue,
       backgroundColorValue,
+      startMs,
+      endMs,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1165,7 +1171,7 @@ data class WireTextOverlaySpec (
       return true
     }
     val other = other as WireTextOverlaySpec
-    return CameraApiPigeonUtils.deepEquals(this.text, other.text) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.fontSize, other.fontSize) && CameraApiPigeonUtils.deepEquals(this.colorValue, other.colorValue) && CameraApiPigeonUtils.deepEquals(this.backgroundColorValue, other.backgroundColorValue)
+    return CameraApiPigeonUtils.deepEquals(this.text, other.text) && CameraApiPigeonUtils.deepEquals(this.normalizedX, other.normalizedX) && CameraApiPigeonUtils.deepEquals(this.normalizedY, other.normalizedY) && CameraApiPigeonUtils.deepEquals(this.fontSize, other.fontSize) && CameraApiPigeonUtils.deepEquals(this.colorValue, other.colorValue) && CameraApiPigeonUtils.deepEquals(this.backgroundColorValue, other.backgroundColorValue) && CameraApiPigeonUtils.deepEquals(this.startMs, other.startMs) && CameraApiPigeonUtils.deepEquals(this.endMs, other.endMs)
   }
 
   override fun hashCode(): Int {
@@ -1176,10 +1182,12 @@ data class WireTextOverlaySpec (
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.fontSize)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.colorValue)
     result = 31 * result + CameraApiPigeonUtils.deepHash(this.backgroundColorValue)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.startMs)
+    result = 31 * result + CameraApiPigeonUtils.deepHash(this.endMs)
     return result
   }
   override fun toString(): String {
-    return "WireTextOverlaySpec(text=$text, normalizedX=$normalizedX, normalizedY=$normalizedY, fontSize=$fontSize, colorValue=$colorValue, backgroundColorValue=$backgroundColorValue)"
+    return "WireTextOverlaySpec(text=$text, normalizedX=$normalizedX, normalizedY=$normalizedY, fontSize=$fontSize, colorValue=$colorValue, backgroundColorValue=$backgroundColorValue, startMs=$startMs, endMs=$endMs)"
   }
 }
 
@@ -1824,6 +1832,8 @@ interface CameraEngineHostApi {
   fun setVideoStabilizationEnabled(enabled: Boolean)
   /** Queries Android PowerManager thermal status (0 = none .. 6 = shutdown). */
   fun getThermalStatus(): Long
+  /** Opens Android image picker and returns a readable local file path for freeze-frame import. */
+  fun pickImageFile(callback: (Result<String?>) -> Unit)
 
   companion object {
     /** The codec used by CameraEngineHostApi. */
@@ -2625,6 +2635,24 @@ interface CameraEngineHostApi {
               CameraApiPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.camera_engine.CameraEngineHostApi.pickImageFile$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.pickImageFile{ result: Result<String?> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(CameraApiPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(CameraApiPigeonUtils.wrapResult(data))
+              }
+            }
           }
         } else {
           channel.setMessageHandler(null)

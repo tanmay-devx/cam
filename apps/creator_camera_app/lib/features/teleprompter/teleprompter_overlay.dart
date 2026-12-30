@@ -283,6 +283,13 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
     if (_isPlaying && !_selfPaced) _scheduleNextWord();
   }
 
+  void _rewindThreeWords() {
+    if (_activeWordIndex <= 0) return;
+    setState(() => _activeWordIndex = (_activeWordIndex - 3).clamp(0, _words.length - 1));
+    _scrollActiveWordIntoEyeLine();
+    if (_isPlaying && !_selfPaced) _scheduleNextWord();
+  }
+
   void _reset() {
     _pause();
     setState(() => _activeWordIndex = 0);
@@ -602,6 +609,11 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                     ),
                     const SizedBox(width: 2),
                     _TinyIcon(
+                      tooltip: 'Rewind 3 words',
+                      icon: Icons.replay_5,
+                      onPressed: _rewindThreeWords,
+                    ),
+                    _TinyIcon(
                       tooltip: 'Previous word',
                       icon: Icons.chevron_left,
                       onPressed: _previousWord,
@@ -705,6 +717,23 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay> {
                             min: 16,
                             max: 32,
                             onChanged: (v) => setState(() => _fontSize = v),
+                            onChangeEnd: (_) => unawaited(_persistPrefs()),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      children: [
+                        Text(
+                          'Bg ${(_opacity * 100).round()}%',
+                          style: const TextStyle(color: Colors.white70, fontSize: 10),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: _opacity.clamp(0.45, 0.96),
+                            min: 0.45,
+                            max: 0.96,
+                            onChanged: (v) => setState(() => _opacity = v),
                             onChangeEnd: (_) => unawaited(_persistPrefs()),
                           ),
                         ),

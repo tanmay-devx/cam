@@ -19,6 +19,17 @@ class ProManualControlsDrawer extends StatelessWidget {
     required this.onResetAll,
   });
 
+  static const List<(int, String)> _standardShutters = <(int, String)>[
+    (500_000, '1/2000'),
+    (1_000_000, '1/1000'),
+    (2_000_000, '1/500'),
+    (4_000_000, '1/250'),
+    (8_000_000, '1/125'),
+    (16_666_667, '1/60'),
+    (33_333_333, '1/30'),
+    (66_666_667, '1/15'),
+  ];
+
   final ManualCameraControlCapabilities caps;
   final double? manualFocusDiopters;
   final String awbMode;
@@ -32,6 +43,22 @@ class ProManualControlsDrawer extends StatelessWidget {
   final ValueChanged<bool> onStabilizationChanged;
   final VoidCallback onResetAll;
 
+  List<(int, String)> _supportedShutters() {
+    final supported = _standardShutters
+        .where(
+          (s) =>
+              s.$1 >= caps.minExposureTimeNs &&
+              s.$1 <= caps.maxExposureTimeNs,
+        )
+        .toList(growable: false);
+    if (supported.isNotEmpty) return supported;
+    final clamped = 16_666_667.clamp(
+      caps.minExposureTimeNs,
+      caps.maxExposureTimeNs,
+    );
+    return <(int, String)>[(clamped, 'Manual')];
+  }
+
   String _formatShutter(int ns) {
     if (ns <= 0) return 'Auto';
     final denom = (1_000_000_000 / ns).round();
@@ -42,13 +69,17 @@ class ProManualControlsDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final safeMinExp = caps.minExposureTimeNs.clamp(50_000, 100_000_000);
-    final safeMaxExp = caps.maxExposureTimeNs.clamp(safeMinExp + 1, 500_000_000);
-    final curExp = (manualExposureTimeNs ?? 16_666_667)
-        .clamp(safeMinExp, safeMaxExp);
+    final shutters = _supportedShutters();
+    final defaultShutter = shutters
+        .firstWhere(
+          (s) => s.$1 >= 16_666_667,
+          orElse: () => shutters.last,
+        )
+        .$1;
+    final curExp = manualExposureTimeNs ?? defaultShutter;
 
-    final safeMinIso = caps.minIso.clamp(50, 6400);
-    final safeMaxIso = caps.maxIso.clamp(safeMinIso + 50, 25600);
+    final safeMinIso = caps.minIso.clamp(25, 12800);
+    final safeMaxIso = caps.maxIso.clamp(safeMinIso + 25, 51200);
     final curIso = (manualIso ?? 400).clamp(safeMinIso, safeMaxIso);
 
     return Container(
@@ -126,7 +157,7 @@ class ProManualControlsDrawer extends StatelessWidget {
             Row(
               children: [
                 const SizedBox(
-                  width: 44,
+                  width: 48,
                   child: Text(
                     'Focus',
                     style: TextStyle(color: Colors.white70, fontSize: 11),
@@ -134,16 +165,25 @@ class ProManualControlsDrawer extends StatelessWidget {
                 ),
                 Expanded(
                   child: Slider(
-                    value: (manualFocusDiopters ?? 0.0)
-                        .clamp(0.0, caps.minFocusDistance),
+                    value: (manualFocusDiopters ?? 0.0).clamp(
+                      0.0,
+                      caps.minFocusDistance,
+                    ),
                     min: 0.0,
                     max: caps.minFocusDistance,
                     activeColor: Colors.amber,
                     onChanged: (v) => onFocusChanged(v),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => onFocusChanged(null),
+                TextButton(
+                  onPressed: () => onFocusChanged(null),
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                  ),
                   child: Text(
                     manualFocusDiopters == null
                         ? 'AF'
@@ -163,7 +203,7 @@ class ProManualControlsDrawer extends StatelessWidget {
             Row(
               children: [
                 const SizedBox(
-                  width: 44,
+                  width: 48,
                   child: Text(
                     'ISO',
                     style: TextStyle(color: Colors.white70, fontSize: 11),
@@ -179,8 +219,15 @@ class ProManualControlsDrawer extends StatelessWidget {
                         onManualExposureChanged(v.round(), curExp),
                   ),
                 ),
-                GestureDetector(
-                  onTap: () => onManualExposureChanged(null, null),
+                TextButton(
+                  onPressed: () => onManualExposureChanged(null, null),
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                  ),
                   child: Text(
                     manualIso == null ? 'Auto' : '$manualIso',
                     style: TextStyle(
@@ -192,40 +239,65 @@ class ProManualControlsDrawer extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 2),
             Row(
               children: [
                 const SizedBox(
-                  width: 44,
+                  width: 48,
                   child: Text(
                     'Shutter',
                     style: TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                 ),
                 Expanded(
-                  child: Slider(
-                    value: curExp.toDouble(),
-                    min: safeMinExp.toDouble(),
-                    max: safeMaxExp.toDouble(),
-                    activeColor: Colors.amber,
-                    onChanged: (v) =>
-                        onManualExposureChanged(curIso, v.round()),
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => onManualExposureChanged(null, null),
-                  child: Text(
-                    manualExposureTimeNs == null
-                        ? 'Auto'
-                        : _formatShutter(manualExposureTimeNs!),
-                    style: TextStyle(
-                      color: manualExposureTimeNs == null
-                          ? Colors.white54
-                          : Colors.amber,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: ChoiceChip(
+                            label: const Text(
+                              'Auto',
+                              style: TextStyle(fontSize: 10),
+                            ),
+                            selected: manualExposureTimeNs == null &&
+                                manualIso == null,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) =>
+                                onManualExposureChanged(null, null),
+                          ),
+                        ),
+                        for (final step in shutters)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: ChoiceChip(
+                              label: Text(
+                                step.$2,
+                                style: const TextStyle(fontSize: 10),
+                              ),
+                              selected: manualExposureTimeNs == step.$1,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  onManualExposureChanged(curIso, step.$1),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
+                if (manualExposureTimeNs != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Text(
+                      _formatShutter(manualExposureTimeNs!),
+                      style: const TextStyle(
+                        color: Colors.amber,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],
@@ -253,14 +325,15 @@ class LensSelectorBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final backLenses =
-        lenses.where((l) => l.lensFacing == CameraLensFacing.back).toList();
+    final visibleLenses = lenses
+        .where((l) => l.lensFacing != CameraLensFacing.unknown)
+        .toList(growable: false);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final lens in backLenses)
+          for (final lens in visibleLenses)
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: GestureDetector(

@@ -24,9 +24,11 @@ class MainActivity : FlutterActivity() {
     private val permissionRequestCode = 4001
     private val pickVideoRequestCode = 4002
     private val pickAudioRequestCode = 4003
+    private val pickImageRequestCode = 4004
     private var pendingPermissionCallback: ((Result<WirePermissionStatus>) -> Unit)? = null
     private var pendingPickVideoCallback: ((Result<String?>) -> Unit)? = null
     private var pendingPickAudioCallback: ((Result<String?>) -> Unit)? = null
+    private var pendingPickImageCallback: ((Result<String?>) -> Unit)? = null
     private var cameraController: Camera2SessionController? = null
     private var mediaCompositor: MediaCompositor? = null
     private var hardwareEventsApi: CameraHardwareEventsApi? = null
@@ -63,6 +65,7 @@ class MainActivity : FlutterActivity() {
                 volumeShutterToggle = { enabled -> volumeShutterEnabled = enabled },
                 videoPicker = ::launchVideoPicker,
                 audioPicker = ::launchAudioPicker,
+                imagePicker = ::launchImagePicker,
                 permissionRequester = ::requestCameraAndMicPermissions,
             ),
         )
@@ -96,6 +99,12 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun launchImagePicker(callback: (Result<String?>) -> Unit) {
+        launchDocumentPicker("image/*", pickImageRequestCode, callback) {
+            pendingPickImageCallback = it
+        }
+    }
+
     private fun launchDocumentPicker(
         mime: String,
         code: Int,
@@ -119,6 +128,7 @@ class MainActivity : FlutterActivity() {
         val callback = when (requestCode) {
             pickVideoRequestCode -> pendingPickVideoCallback.also { pendingPickVideoCallback = null }
             pickAudioRequestCode -> pendingPickAudioCallback.also { pendingPickAudioCallback = null }
+            pickImageRequestCode -> pendingPickImageCallback.also { pendingPickImageCallback = null }
             else -> return
         } ?: return
 
@@ -132,7 +142,21 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {
                 // Provider may not support persistable grants; temporary grant still works.
             }
-            callback(Result.success(uri.toString()))
+            if (requestCode == pickImageRequestCode) {
+                val base = getExternalFilesDir(null) ?: filesDir
+                val importDir = java.io.File(base, "CreatorCamera/Imports").apply { mkdirs() }
+                val outFile = java.io.File(importDir, "IMG_IMPORT_${System.currentTimeMillis()}.jpg")
+                try {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        outFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    callback(Result.success(outFile.absolutePath))
+                } catch (e: Exception) {
+                    callback(Result.failure(e))
+                }
+            } else {
+                callback(Result.success(uri.toString()))
+            }
         } else {
             callback(Result.success(null))
         }
